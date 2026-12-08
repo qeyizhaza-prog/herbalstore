@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './src/services/db.ts';
@@ -486,6 +487,11 @@ async function startServer() {
   if (!isDbReady) {
     console.log('[Database] Untuk menghubungkan ke Supabase, masukkan SUPABASE_URL & SUPABASE_ANON_KEY di file .env');
   }
+  console.log(
+    `[AI Thabib] Gemini API: ${isGeminiConfigured() ? 'Terhubung (GEMINI_API_KEY aktif)' : 'Belum dikonfigurasi (isi GEMINI_API_KEY di .env)'}`
+  );
+
+  const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = path.resolve(__dirname, 'dist');
@@ -498,14 +504,19 @@ async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(process.env.DISABLE_HMR === 'true'
+          ? { hmr: false }
+          : { ws: { server: httpServer } }),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`HerbalStore server running at http://0.0.0.0:${PORT}`);
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`HerbalStore server siap digunakan di http://localhost:${PORT}`);
   });
 }
 

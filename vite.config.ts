@@ -41,6 +41,12 @@ export default defineConfig(() => {
       },
     },
 
+    optimizeDeps: {
+      entries: ['index.html'],
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+      exclude: ['@google/genai', '@supabase/supabase-js', 'express', 'dotenv'],
+    },
+
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify.
