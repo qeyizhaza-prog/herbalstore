@@ -11,6 +11,7 @@ interface StoredCustomer {
   name: string;
   email: string;
   phone?: string;
+  avatarUrl?: string;
   passwordHash: string;
   createdAt: number;
 }
@@ -59,6 +60,7 @@ function toPublicCustomer(record: StoredCustomer): CustomerUser {
     name: record.name,
     email: record.email,
     phone: record.phone,
+    avatarUrl: record.avatarUrl,
   };
 }
 
@@ -255,6 +257,160 @@ export async function loginCustomer(input: {
 
   const sessionToken = await createSession(record.id);
   return { customer: toPublicCustomer(record), sessionToken };
+}
+
+export function getGoogleClientId(): string | null {
+  const id = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  if (!id || id.includes('your-google-client-id')) return null;
+  return id;
+}
+
+async function upsertGoogleCustomer(profile: {
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  googleSub?: string;
+}): Promise<{ customer: CustomerUser; sessionToken: string }> {
+  const email = profile.email.trim().toLowerCase();
+  const name = profile.name.trim() || email.split('@')[0];
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('Alamat Gmail tidak valid.');
+  }
+
+  let record = inMemoryCustomersByEmail.get(email);
+  const supabase = getSupabase();
+
+  if (!record && supabase) {
+    try {
+      const { data } = await supabase
+        .from('customers')
+        .select('*')
+        .eq('email', email)
+        .maybeSingle();
+      if (data) {
+        record = {
+          id: String(data.id),
+          name: String(data.name),
+          email: String(data.email),
+          phone: data.phone ? String(data.phone) : undefined,
+          avatarUrl: profile.avatarUrl,
+          passwordHash: String(data.password_hash),
+          createdAt: new Date(data.created_at).getTime() || Date.now(),
+        };
+      }
+    } catch (err) {
+      console.warn('[Auth] Supabase Google customer lookup failed:', err);
+    }
+  }
+
+  if (!record) {
+    const stableId = profile.googleSub
+      ? `google-${profile.googleSub}`
+      : `gmail-${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`;
+
+    record = {
+      id: stableId,
+      name,
+      email,
+      avatarUrl: profile.avatarUrl,
+      passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
+      createdAt: Date.now(),
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('customers').upsert(
+          {
+            id: record.id,
+            name: record.name,
+            email: record.email,
+            phone: null,
+            password_hash: record.passwordHash,
+          },
+          { onConflict: 'email' }
+        );
+      } catch (err) {
+        console.warn('[Auth] Failed to persist Google customer to Supabase:', err);
+      }
+    }
+  } else if (profile.avatarUrl && !record.avatarUrl) {
+    record.avatarUrl = profile.avatarUrl;
+  }
+
+  inMemoryCustomersByEmail.set(email, record);
+  inMemoryCustomersById.set(record.id, record);
+
+  const sessionToken = await createSession(record.id);
+  return { customer: toPublicCustomer(record), sessionToken };
+}
+
+export async function loginWithGoogleCredential(
+  credential: string
+): Promise<{ customer: CustomerUser; sessionToken: string }> {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    throw new Error('GOOGLE_CLIENT_ID belum dikonfigurasi di server.');
+  }
+  if (!credential || credential.length < 20) {
+    throw new Error('Token Google tidak valid.');
+  }
+
+  const verifyUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`;
+  const resp = await fetch(verifyUrl);
+  if (!resp.ok) {
+    throw new Error('Verifikasi token Google gagal. Silakan coba lagi.');
+  }
+
+  const payload = (await resp.json()) as {
+    aud?: string;
+    sub?: string;
+    email?: string;
+    email_verified?: string | boolean;
+    name?: string;
+    picture?: string;
+  };
+
+  if (payload.aud !== clientId) {
+    throw new Error('Token Google tidak cocok dengan aplikasi ini.');
+  }
+  if (!payload.email || (payload.email_verified !== 'true' && payload.email_verified !== true)) {
+    throw new Error('Akun Gmail belum terverifikasi oleh Google.');
+  }
+
+  return upsertGoogleCustomer({
+    email: payload.email,
+    name: payload.name || payload.email.split('@')[0],
+    avatarUrl: payload.picture,
+    googleSub: payload.sub,
+  });
+}
+
+export async function loginWithQuickGmail(input: {
+  email: string;
+  name?: string;
+}): Promise<{ customer: CustomerUser; sessionToken: string }> {
+  // Only allow quick device Gmail picker when real Google OAuth is not configured
+  if (getGoogleClientId()) {
+    throw new Error('Silakan gunakan tombol resmi Lanjutkan dengan Google.');
+  }
+
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@gmail\.com$/.test(email)) {
+    throw new Error('Gunakan alamat akun @gmail.com yang valid.');
+  }
+
+  const derivedName =
+    input.name?.trim() ||
+    email
+      .split('@')[0]
+      .replace(/[._-]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+  return upsertGoogleCustomer({
+    email,
+    name: derivedName,
+  });
 }
 
 export async function getAuthenticatedCustomer(req: Request): Promise<CustomerUser | null> {

@@ -8,7 +8,10 @@ import { db } from './src/services/db.ts';
 import {
   clearSessionCookie,
   getAuthenticatedCustomer,
+  getGoogleClientId,
   loginCustomer,
+  loginWithGoogleCredential,
+  loginWithQuickGmail,
   logoutSession,
   registerCustomer,
   setSessionCookie,
@@ -284,6 +287,35 @@ app.get('/api/auth/me', async (req, res) => {
     res.json({ customer });
   } catch {
     res.json({ customer: null });
+  }
+});
+
+app.get('/api/auth/config', (_req, res) => {
+  res.json({ googleClientId: getGoogleClientId() });
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const { credential } = (req.body || {}) as { credential?: string };
+    const { customer, sessionToken } = await loginWithGoogleCredential(String(credential || ''));
+    setSessionCookie(res, sessionToken);
+    res.json({ customer });
+  } catch (err: any) {
+    res.status(401).json({ error: err?.message || 'Gagal masuk dengan akun Google.' });
+  }
+});
+
+app.post('/api/auth/google-quick', async (req, res) => {
+  try {
+    const { email, name } = (req.body || {}) as { email?: string; name?: string };
+    const { customer, sessionToken } = await loginWithQuickGmail({
+      email: String(email || ''),
+      name: name ? String(name) : undefined,
+    });
+    setSessionCookie(res, sessionToken);
+    res.json({ customer });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal masuk dengan akun Gmail.' });
   }
 });
 
