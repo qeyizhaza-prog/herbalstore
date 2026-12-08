@@ -9,9 +9,10 @@ import {
   clearSessionCookie,
   getAuthenticatedCustomer,
   getGoogleClientId,
+  getPublicSupabaseAuthConfig,
   loginCustomer,
   loginWithGoogleCredential,
-  loginWithQuickGmail,
+  loginWithSupabaseAccessToken,
   logoutSession,
   registerCustomer,
   setSessionCookie,
@@ -291,7 +292,12 @@ app.get('/api/auth/me', async (req, res) => {
 });
 
 app.get('/api/auth/config', (_req, res) => {
-  res.json({ googleClientId: getGoogleClientId() });
+  const { supabaseUrl, supabaseAnonKey } = getPublicSupabaseAuthConfig();
+  res.json({
+    googleClientId: getGoogleClientId(),
+    supabaseUrl,
+    supabaseAnonKey,
+  });
 });
 
 app.post('/api/auth/google', async (req, res) => {
@@ -305,17 +311,16 @@ app.post('/api/auth/google', async (req, res) => {
   }
 });
 
-app.post('/api/auth/google-quick', async (req, res) => {
+app.post('/api/auth/supabase-session', async (req, res) => {
   try {
-    const { email, name } = (req.body || {}) as { email?: string; name?: string };
-    const { customer, sessionToken } = await loginWithQuickGmail({
-      email: String(email || ''),
-      name: name ? String(name) : undefined,
-    });
+    const { accessToken } = (req.body || {}) as { accessToken?: string };
+    const { customer, sessionToken } = await loginWithSupabaseAccessToken(
+      String(accessToken || '')
+    );
     setSessionCookie(res, sessionToken);
     res.json({ customer });
   } catch (err: any) {
-    res.status(400).json({ error: err?.message || 'Gagal masuk dengan akun Gmail.' });
+    res.status(401).json({ error: err?.message || 'Gagal memverifikasi akun Google Anda.' });
   }
 });
 

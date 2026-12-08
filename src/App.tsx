@@ -1,8 +1,9 @@
+import { createClient } from '@supabase/supabase-js';
 import { CheckCircle2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { CheckoutModal } from './components/CheckoutModal.tsx';
-import { CustomerAuthPage } from './components/CustomerAuthPage.tsx';
+import { CustomerAuthPage, OPEN_CHAT_AFTER_OAUTH_KEY } from './components/CustomerAuthPage.tsx';
 import { Footer } from './components/Footer.tsx';
 import { Header } from './components/Header.tsx';
 import { HomeStorefront } from './components/HomeStorefront.tsx';
@@ -104,6 +105,60 @@ export default function App() {
       .catch(() => {
         // Ignore offline auth check error
       });
+
+    // Handle Google OAuth callback from Supabase redirect (?code=... or #access_token=...)
+    const hasOAuthCallback =
+      window.location.hash.includes('access_token=') ||
+      window.location.search.includes('code=') ||
+      window.location.search.includes('error_description=');
+
+    if (hasOAuthCallback) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const oauthErr = searchParams.get('error_description');
+      if (oauthErr) {
+        showToast(`Login Google dibatalkan: ${oauthErr}`);
+        window.history.replaceState({}, document.title, window.location.pathname);
+        return;
+      }
+
+      fetch('/api/auth/config')
+        .then((r) => (r.ok ? r.json() : null))
+        .then(
+          async (
+            cfg: { supabaseUrl?: string | null; supabaseAnonKey?: string | null } | null
+          ) => {
+            if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return;
+            const supabase = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+            const { data } = await supabase.auth.getSession();
+            const accessToken = data.session?.access_token;
+            if (!accessToken) return;
+
+            const verifyRes = await fetch('/api/auth/supabase-session', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin',
+              body: JSON.stringify({ accessToken }),
+            });
+            const verifyData = (await verifyRes.json()) as { customer?: CustomerUser };
+            if (verifyRes.ok && verifyData.customer) {
+              setCustomer(verifyData.customer);
+              setActiveView('home');
+              const shouldOpenChat = sessionStorage.getItem(OPEN_CHAT_AFTER_OAUTH_KEY) === '1';
+              sessionStorage.removeItem(OPEN_CHAT_AFTER_OAUTH_KEY);
+              if (shouldOpenChat) {
+                setThabibChatOpen(true);
+              }
+              showToast(`Selamat datang, ${verifyData.customer.name}!`);
+            }
+          }
+        )
+        .catch(() => {
+          showToast('Gagal menyelesaikan login Google. Silakan coba lagi.');
+        })
+        .finally(() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        });
+    }
   }, []);
 
   const cartCount = cartItems.reduce((acc, item) => acc + item.qty, 0);
@@ -500,6 +555,7 @@ export default function App() {
       {activeView === 'login' && (
         <CustomerAuthPage
           redirectReason={loginRedirectReason}
+          openChatAfterLogin={openChatAfterLogin}
           onAuthSuccess={handleAuthSuccess}
           onBackHome={() => {
             setOpenChatAfterLogin(false);

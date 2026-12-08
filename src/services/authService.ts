@@ -265,6 +265,24 @@ export function getGoogleClientId(): string | null {
   return id;
 }
 
+export function getPublicSupabaseAuthConfig(): {
+  supabaseUrl: string | null;
+  supabaseAnonKey: string | null;
+} {
+  const url = (process.env.SUPABASE_URL || '').trim();
+  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const valid =
+    Boolean(url && anonKey) &&
+    url.startsWith('https://') &&
+    !url.includes('your-project-id') &&
+    !anonKey.includes('your-anon-public-key');
+
+  return {
+    supabaseUrl: valid ? url : null,
+    supabaseAnonKey: valid ? anonKey : null,
+  };
+}
+
 async function upsertGoogleCustomer(profile: {
   email: string;
   name: string;
@@ -383,6 +401,45 @@ export async function loginWithGoogleCredential(
     name: payload.name || payload.email.split('@')[0],
     avatarUrl: payload.picture,
     googleSub: payload.sub,
+  });
+}
+
+export async function loginWithSupabaseAccessToken(
+  accessToken: string
+): Promise<{ customer: CustomerUser; sessionToken: string }> {
+  const supabase = getSupabase();
+  if (!supabase) {
+    throw new Error('Supabase Auth belum dikonfigurasi di server.');
+  }
+  if (!accessToken || accessToken.length < 20) {
+    throw new Error('Token sesi Google tidak valid.');
+  }
+
+  const { data, error } = await supabase.auth.getUser(accessToken);
+  if (error || !data?.user?.email) {
+    throw new Error('Verifikasi akun Google gagal. Silakan coba masuk kembali.');
+  }
+
+  const user = data.user;
+  const email = user.email;
+  if (!email) {
+    throw new Error('Akun Google tidak memiliki alamat email.');
+  }
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  const fullName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    email.split('@')[0];
+  const avatarUrl =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+    (typeof meta.picture === 'string' && meta.picture) ||
+    undefined;
+
+  return upsertGoogleCustomer({
+    email,
+    name: fullName,
+    avatarUrl,
+    googleSub: user.id,
   });
 }
 

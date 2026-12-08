@@ -1,26 +1,19 @@
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronRight,
-  Loader2,
-  PlusCircle,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import { ArrowLeft, CheckCircle2, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CustomerUser } from '../types/herbal.ts';
 
 interface CustomerAuthPageProps {
   redirectReason?: string | null;
+  openChatAfterLogin?: boolean;
   onAuthSuccess: (customer: CustomerUser) => void;
   onBackHome: () => void;
 }
 
-interface DeviceGmailAccount {
-  name: string;
-  email: string;
-  initials: string;
-  colorClass: string;
+interface AuthConfig {
+  googleClientId: string | null;
+  supabaseUrl: string | null;
+  supabaseAnonKey: string | null;
 }
 
 declare global {
@@ -53,63 +46,7 @@ declare global {
   }
 }
 
-const DEVICE_GMAIL_STORAGE_KEY = 'herbalstore_device_gmails_v1';
-
-const AVATAR_COLORS = [
-  'bg-emerald-600 text-white',
-  'bg-teal-600 text-white',
-  'bg-sky-600 text-white',
-  'bg-indigo-600 text-white',
-];
-
-const DEFAULT_DEVICE_ACCOUNTS: DeviceGmailAccount[] = [
-  {
-    name: 'Siti Rahma',
-    email: 'siti.rahma@gmail.com',
-    initials: 'SR',
-    colorClass: AVATAR_COLORS[0],
-  },
-];
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'G';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function loadDeviceGmails(): DeviceGmailAccount[] {
-  try {
-    const raw = localStorage.getItem(DEVICE_GMAIL_STORAGE_KEY);
-    if (!raw) return DEFAULT_DEVICE_ACCOUNTS;
-    const parsed = JSON.parse(raw) as DeviceGmailAccount[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_DEVICE_ACCOUNTS;
-  } catch {
-    return DEFAULT_DEVICE_ACCOUNTS;
-  }
-}
-
-function saveDeviceGmail(email: string, name: string): DeviceGmailAccount[] {
-  const existing = loadDeviceGmails().filter(
-    (acc) => acc.email.toLowerCase() !== email.toLowerCase()
-  );
-  const next: DeviceGmailAccount[] = [
-    {
-      name,
-      email: email.toLowerCase(),
-      initials: getInitials(name),
-      colorClass: AVATAR_COLORS[existing.length % AVATAR_COLORS.length],
-    },
-    ...existing,
-  ].slice(0, 4);
-
-  try {
-    localStorage.setItem(DEVICE_GMAIL_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage errors
-  }
-  return next;
-}
+export const OPEN_CHAT_AFTER_OAUTH_KEY = 'herbalstore_open_chat_after_oauth';
 
 function GoogleLogoSvg({ className = 'w-5 h-5' }: { className?: string }) {
   return (
@@ -136,24 +73,25 @@ function GoogleLogoSvg({ className = 'w-5 h-5' }: { className?: string }) {
 
 export function CustomerAuthPage({
   redirectReason,
+  openChatAfterLogin = false,
   onAuthSuccess,
   onBackHome,
 }: CustomerAuthPageProps) {
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [config, setConfig] = useState<AuthConfig>({
+    googleClientId: null,
+    supabaseUrl: null,
+    supabaseAnonKey: null,
+  });
   const [configLoaded, setConfigLoaded] = useState(false);
-  const [loadingEmail, setLoadingEmail] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [deviceAccounts, setDeviceAccounts] = useState<DeviceGmailAccount[]>(loadDeviceGmails);
-  const [showOtherGmail, setShowOtherGmail] = useState(false);
-  const [otherGmail, setOtherGmail] = useState('');
 
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
 
   const handleGoogleCredential = useCallback(
     async (credential: string) => {
       setError(null);
-      setLoadingEmail('google-oauth');
+      setLoading(true);
       try {
         const res = await fetch('/api/auth/google', {
           method: 'POST',
@@ -168,42 +106,46 @@ export function CustomerAuthPage({
         }
         onAuthSuccess(data.customer);
       } catch {
-        setError('Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.');
+        setError('Tidak dapat terhubung ke server. Pastikan server aplikasi sedang berjalan.');
       } finally {
-        setLoadingEmail(null);
+        setLoading(false);
       }
     },
     [onAuthSuccess]
   );
 
-  // Fetch auth config to see if live Google Identity Services Client ID is configured
+  // Fetch public auth configuration from backend
   useEffect(() => {
     let active = true;
     fetch('/api/auth/config')
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { googleClientId?: string | null } | null) => {
+      .then((data: Partial<AuthConfig> | null) => {
         if (!active) return;
-        setGoogleClientId(data?.googleClientId || null);
+        setConfig({
+          googleClientId: data?.googleClientId || null,
+          supabaseUrl: data?.supabaseUrl || null,
+          supabaseAnonKey: data?.supabaseAnonKey || null,
+        });
         setConfigLoaded(true);
       })
       .catch(() => {
         if (!active) return;
-        setGoogleClientId(null);
         setConfigLoaded(true);
+        setError('Tidak dapat memuat konfigurasi login dari server. Coba muat ulang halaman.');
       });
     return () => {
       active = false;
     };
   }, []);
 
-  // Load Google Identity Services (1-Tap + Continue with Google) when GOOGLE_CLIENT_ID is set
+  // Load Google Identity Services (One-Tap + Official Google Account Chooser) when GOOGLE_CLIENT_ID is set
   useEffect(() => {
-    if (!configLoaded || !googleClientId) return;
+    if (!configLoaded || !config.googleClientId) return;
 
     const initGoogle = () => {
-      if (!window.google?.accounts?.id) return;
+      if (!window.google?.accounts?.id || !config.googleClientId) return;
       window.google.accounts.id.initialize({
-        client_id: googleClientId,
+        client_id: config.googleClientId,
         callback: (response) => {
           if (response.credential) {
             handleGoogleCredential(response.credential);
@@ -226,7 +168,7 @@ export function CustomerAuthPage({
         });
       }
 
-      // Trigger Google One-Tap to detect Gmail accounts signed in on the device
+      // Trigger Google One-Tap to display Gmail accounts signed in on the device
       window.google.accounts.id.prompt();
     };
 
@@ -248,43 +190,49 @@ export function CustomerAuthPage({
     script.defer = true;
     script.onload = initGoogle;
     document.head.appendChild(script);
-  }, [configLoaded, googleClientId, handleGoogleCredential]);
+  }, [configLoaded, config.googleClientId, handleGoogleCredential]);
 
-  const handleQuickGmailJoin = async (email: string, name?: string) => {
-    setError(null);
-    setLoadingEmail(email);
-    try {
-      const res = await fetch('/api/auth/google-quick', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ email, name }),
-      });
-      const data = (await res.json()) as { customer?: CustomerUser; error?: string };
-      if (!res.ok || !data.customer) {
-        setError(data.error || 'Gagal masuk menggunakan akun Gmail.');
-        return;
-      }
-      setDeviceAccounts(saveDeviceGmail(data.customer.email, data.customer.name));
-      onAuthSuccess(data.customer);
-    } catch {
-      setError('Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.');
-    } finally {
-      setLoadingEmail(null);
-    }
-  };
-
-  const handleSubmitOtherGmail = (e: FormEvent) => {
-    e.preventDefault();
-    const cleaned = otherGmail.trim().toLowerCase();
-    if (!cleaned.endsWith('@gmail.com')) {
-      setError('Masukkan alamat email @gmail.com yang valid.');
+  const handleSupabaseGoogleSignIn = async () => {
+    if (!config.supabaseUrl || !config.supabaseAnonKey) {
+      setError(
+        'Login Google belum dikonfigurasi. Isi GOOGLE_CLIENT_ID di file .env atau aktifkan Google Provider di Supabase.'
+      );
       return;
     }
-    handleQuickGmailJoin(cleaned);
-  };
 
-  const isLoading = loadingEmail !== null;
+    setError(null);
+    setLoading(true);
+    try {
+      if (openChatAfterLogin) {
+        sessionStorage.setItem(OPEN_CHAT_AFTER_OAUTH_KEY, '1');
+      }
+      const supabase = createClient(config.supabaseUrl, config.supabaseAnonKey);
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (oauthError) {
+        const msg = oauthError.message || '';
+        if (msg.toLowerCase().includes('provider is not enabled')) {
+          setError(
+            'Provider Google belum diaktifkan di Supabase Dashboard (Authentication > Providers > Google). Aktifkan terlebih dahulu atau tambahkan GOOGLE_CLIENT_ID di file .env.'
+          );
+        } else {
+          setError(msg || 'Gagal membuka pemilih akun Google.');
+        }
+        setLoading(false);
+      }
+    } catch {
+      setError('Gagal menghubungkan ke layanan login Google. Periksa koneksi internet Anda.');
+      setLoading(false);
+    }
+  };
 
   return (
     <main className="flex-1 py-10 sm:py-16 px-4 sm:px-6 bg-gradient-to-b from-herbal-50/60 via-surface-base to-surface-base">
@@ -316,10 +264,10 @@ export function CustomerAuthPage({
               <GoogleLogoSvg className="w-6 h-6" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-herbal-dark tracking-tight">
-              Masuk 1 Langkah dengan Gmail
+              Masuk dengan Google
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              Pilih akun Gmail yang tersedia di perangkat Anda. Tanpa perlu mengisi formulir.
+              Pilih akun Gmail yang tersedia di perangkat Anda untuk melanjutkan.
             </p>
           </div>
 
@@ -327,113 +275,50 @@ export function CustomerAuthPage({
             {error && (
               <div
                 role="alert"
-                className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm text-rose-700 font-medium"
+                className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm text-rose-700 font-medium leading-relaxed"
               >
                 {error}
               </div>
             )}
 
             {!configLoaded ? (
-              <div className="py-8 flex flex-col items-center justify-center gap-2 text-slate-500 text-sm">
+              <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-500 text-sm">
                 <Loader2 className="w-5 h-5 animate-spin text-herbal-600" />
-                <span>Menyiapkan akses akun Gmail...</span>
+                <span>Menyiapkan akses akun Google...</span>
               </div>
-            ) : googleClientId ? (
-              /* Live Google Identity Services (1-Tap + Official Continue with Google) */
-              <div className="space-y-4">
-                <div className="flex flex-col items-center justify-center py-2">
-                  {isLoading ? (
-                    <div className="flex items-center gap-2 text-sm text-herbal-700 font-medium py-3">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Memverifikasi akun Google Anda...</span>
-                    </div>
-                  ) : (
-                    <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
-                  )}
-                </div>
-                <p className="text-xs text-center text-slate-500">
-                  Klik akun Gmail Anda pada tombol di atas atau popup Google One-Tap untuk langsung
-                  bergabung.
-                </p>
-              </div>
-            ) : (
-              /* Instant 1-Click Device Gmail Chooser (no form filling required) */
-              <div className="space-y-2.5">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-1">
-                  Akun Gmail di Perangkat Ini
-                </p>
-
-                {deviceAccounts.map((account) => {
-                  const isThisLoading = loadingEmail === account.email;
-                  return (
-                    <button
-                      key={account.email}
-                      type="button"
-                      disabled={isLoading}
-                      onClick={() => handleQuickGmailJoin(account.email, account.name)}
-                      className="w-full flex items-center gap-3 p-3.5 rounded-2xl border border-slate-200 hover:border-herbal-400 hover:bg-herbal-50/60 transition-all text-left group disabled:opacity-60"
-                    >
-                      <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${account.colorClass}`}
-                      >
-                        {account.initials}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-slate-800 truncate">
-                          {account.name}
-                        </p>
-                        <p className="text-xs text-slate-500 truncate">{account.email}</p>
-                      </div>
-                      <div className="shrink-0 text-slate-400 group-hover:text-herbal-600 transition-colors">
-                        {isThisLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-herbal-600" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-
-                {!showOtherGmail ? (
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => {
-                      setShowOtherGmail(true);
-                      setError(null);
-                    }}
-                    className="w-full flex items-center gap-3 p-3.5 rounded-2xl border border-dashed border-slate-300 hover:border-herbal-400 hover:bg-slate-50 transition-all text-left text-sm font-medium text-slate-600 hover:text-herbal-700"
-                  >
-                    <PlusCircle className="w-5 h-5 text-slate-400 shrink-0" />
-                    <span>Gunakan akun Gmail lain</span>
-                  </button>
+            ) : config.googleClientId ? (
+              <div className="flex flex-col items-center justify-center py-2">
+                {loading ? (
+                  <div className="flex items-center gap-2 text-sm text-herbal-700 font-medium py-3">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Memverifikasi akun Google Anda...</span>
+                  </div>
                 ) : (
-                  <form
-                    onSubmit={handleSubmitOtherGmail}
-                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5"
-                  >
-                    <div className="flex gap-2">
-                      <input
-                        type="email"
-                        required
-                        autoFocus
-                        value={otherGmail}
-                        onChange={(e) => setOtherGmail(e.target.value)}
-                        placeholder="namaanda@gmail.com"
-                        className="flex-1 px-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-herbal-600"
-                      />
-                      <button
-                        type="submit"
-                        disabled={isLoading}
-                        className="px-4 py-2 rounded-xl bg-herbal-600 hover:bg-herbal-700 text-white text-xs font-semibold transition-colors disabled:opacity-60 shrink-0"
-                      >
-                        Lanjut
-                      </button>
-                    </div>
-                  </form>
+                  <div
+                    ref={googleBtnRef}
+                    className="min-h-[44px] flex items-center justify-center"
+                  />
                 )}
               </div>
+            ) : (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleSupabaseGoogleSignIn}
+                className="w-full py-3.5 px-4 rounded-full bg-white hover:bg-slate-50 active:scale-[0.99] border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-3 text-sm font-semibold text-slate-800 disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin text-herbal-600" />
+                    <span>Membuka daftar akun Google...</span>
+                  </>
+                ) : (
+                  <>
+                    <GoogleLogoSvg className="w-5 h-5" />
+                    <span>Lanjutkan dengan Google</span>
+                  </>
+                )}
+              </button>
             )}
 
             <div className="pt-3 border-t border-slate-100 space-y-2">

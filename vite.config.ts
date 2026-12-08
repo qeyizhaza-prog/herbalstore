@@ -43,8 +43,8 @@ export default defineConfig(() => {
 
     optimizeDeps: {
       entries: ['index.html'],
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
-      exclude: ['@google/genai', '@supabase/supabase-js', 'express', 'dotenv'],
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react', '@supabase/supabase-js'],
+      exclude: ['@google/genai', 'express', 'dotenv'],
     },
 
     server: {
