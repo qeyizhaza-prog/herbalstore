@@ -149,3 +149,37 @@ create policy "Allow public insert order_items" on public.order_items for insert
 create policy "Allow public read milestones" on public.order_milestones for select using (true);
 create policy "Allow public insert milestones" on public.order_milestones for insert with check (true);
 create policy "Allow public update milestones" on public.order_milestones for update using (true);
+
+-- ==============================================================================
+-- 7. CUSTOMERS, SESSIONS & AI THABIB QUOTA TABLES
+-- ==============================================================================
+create table if not exists public.customers (
+    id text primary key,
+    name text not null,
+    email text unique not null,
+    phone text,
+    password_hash text not null,
+    created_at timestamptz not null default now()
+);
+
+create table if not exists public.customer_sessions (
+    token text primary key,
+    customer_id text not null references public.customers(id) on delete cascade,
+    expires_at timestamptz not null,
+    created_at timestamptz not null default now()
+);
+
+create table if not exists public.thabib_chat_usage (
+    customer_id text primary key references public.customers(id) on delete cascade,
+    window_start timestamptz not null default now(),
+    message_count integer not null default 0 check (message_count >= 0),
+    updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_customers_email on public.customers(email);
+create index if not exists idx_customer_sessions_customer on public.customer_sessions(customer_id);
+create index if not exists idx_customer_sessions_expires on public.customer_sessions(expires_at);
+
+alter table public.customers enable row level security;
+alter table public.customer_sessions enable row level security;
+alter table public.thabib_chat_usage enable row level security;

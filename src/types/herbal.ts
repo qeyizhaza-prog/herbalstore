@@ -134,3 +134,28 @@ export interface OrderRecord {
   items: OrderItemSnapshot[];
   milestones: OrderMilestone[];
 }
+
+export interface CustomerUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+}
+
+export interface ThabibQuotaInfo {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetAt: string | null;
+  windowHours: number;
+}
+
+export interface ThabibChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  recommendedProductIds?: number[];
+  isError?: boolean;
+  retryPrompt?: string;
+}

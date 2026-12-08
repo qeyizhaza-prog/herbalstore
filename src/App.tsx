@@ -2,6 +2,7 @@ import { CheckCircle2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { CheckoutModal } from './components/CheckoutModal.tsx';
+import { CustomerAuthPage } from './components/CustomerAuthPage.tsx';
 import { Footer } from './components/Footer.tsx';
 import { Header } from './components/Header.tsx';
 import { HomeStorefront } from './components/HomeStorefront.tsx';
@@ -9,6 +10,7 @@ import { OrderSuccessModal } from './components/OrderSuccessModal.tsx';
 import { OrderTrackingPage } from './components/OrderTrackingPage.tsx';
 import { PolicyModal, type PolicyTopic } from './components/PolicyModal.tsx';
 import { ProductDetailView } from './components/ProductDetailView.tsx';
+import { ThabibChatWidget } from './components/ThabibChatWidget.tsx';
 import { PRODUCTS, SEED_ORDER } from './data/catalog.ts';
 import {
   confirmDeliveryLocally,
@@ -21,6 +23,7 @@ import type {
   CartItem,
   CategorySlug,
   CheckoutFormData,
+  CustomerUser,
   OrderRecord,
   Product,
   ProductVariant,
@@ -43,10 +46,15 @@ function loadSessionCart(): CartItem[] {
 
 export default function App() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking' | 'login'>('home');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategorySlug | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  const [customer, setCustomer] = useState<CustomerUser | null>(null);
+  const [thabibChatOpen, setThabibChatOpen] = useState(false);
+  const [openChatAfterLogin, setOpenChatAfterLogin] = useState(false);
+  const [loginRedirectReason, setLoginRedirectReason] = useState<string | null>(null);
 
   const [cartItems, setCartItems] = useState<CartItem[]>(loadSessionCart);
   const [promoCode, setPromoCode] = useState('');
@@ -84,6 +92,17 @@ export default function App() {
       })
       .catch(() => {
         // Keep local catalog fallback if offline
+      });
+
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { customer?: CustomerUser | null } | null) => {
+        if (data?.customer) {
+          setCustomer(data.customer);
+        }
+      })
+      .catch(() => {
+        // Ignore offline auth check error
       });
   }, []);
 
@@ -368,6 +387,47 @@ export default function App() {
     showToast(`Kode promo ${code} disalin & siap dipakai di keranjang!`);
   };
 
+  const handleNavigateLogin = (reason?: string) => {
+    setLoginRedirectReason(reason || null);
+    setActiveView('login');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRequireLoginForThabib = () => {
+    setThabibChatOpen(false);
+    setOpenChatAfterLogin(true);
+    handleNavigateLogin(
+      'Silakan masuk atau daftar akun terlebih dahulu untuk mulai berkonsultasi dengan AI Thabib Assistant.'
+    );
+  };
+
+  const handleAuthSuccess = (loggedInCustomer: CustomerUser) => {
+    setCustomer(loggedInCustomer);
+    setLoginRedirectReason(null);
+    setActiveView('home');
+    if (openChatAfterLogin) {
+      setOpenChatAfterLogin(false);
+      setThabibChatOpen(true);
+    }
+    showToast(`Selamat datang, ${loggedInCustomer.name}!`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch {
+      // Ignore network errors on logout
+    }
+    setCustomer(null);
+    setThabibChatOpen(false);
+    setOpenChatAfterLogin(false);
+    showToast('Anda telah keluar dari akun.');
+  };
+
   const relatedProducts = selectedProduct
     ? products
         .filter((p) => p.id !== selectedProduct.id && p.stock > 0)
@@ -387,6 +447,12 @@ export default function App() {
           setLookupError(null);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onNavigateLogin={() => {
+          setOpenChatAfterLogin(false);
+          handleNavigateLogin();
+        }}
+        onLogout={handleLogout}
+        customer={customer}
         activeView={activeView}
       />
 
@@ -431,6 +497,18 @@ export default function App() {
         />
       )}
 
+      {activeView === 'login' && (
+        <CustomerAuthPage
+          redirectReason={loginRedirectReason}
+          onAuthSuccess={handleAuthSuccess}
+          onBackHome={() => {
+            setOpenChatAfterLogin(false);
+            setLoginRedirectReason(null);
+            handleNavigateHome();
+          }}
+        />
+      )}
+
       <Footer
         onSelectCategory={(slug) => {
           setActiveCategory(slug);
@@ -471,12 +549,26 @@ export default function App() {
 
       <PolicyModal topic={policyTopic} onClose={() => setPolicyTopic(null)} />
 
+      {/* Floating AI Thabib Assistant */}
+      {activeView !== 'login' && (
+        <ThabibChatWidget
+          customer={customer}
+          open={thabibChatOpen}
+          onOpenChange={setThabibChatOpen}
+          onRequireLogin={handleRequireLoginForThabib}
+          products={products}
+          cartItems={cartItems}
+          onOpenProduct={handleOpenProduct}
+          onAddToCart={(product) => handleAddToCart(product, 1)}
+        />
+      )}
+
       {/* Subtle Toast Notification */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 no-print"
+          className="fixed bottom-24 right-5 z-50 max-w-sm bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-xl border border-slate-700 flex items-center gap-2.5 no-print"
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="flex-1">{toastMessage}</span>

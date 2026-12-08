@@ -1,5 +1,6 @@
-import { Search, ShieldCheck, ShoppingBag, Sprout, X } from 'lucide-react';
+import { LogIn, LogOut, Search, ShieldCheck, ShoppingBag, Sprout, User, X } from 'lucide-react';
 import { useState } from 'react';
+import type { CustomerUser } from '../types/herbal.ts';
 
 interface HeaderProps {
   searchQuery: string;
@@ -8,7 +9,10 @@ interface HeaderProps {
   onOpenCart: () => void;
   onNavigateHome: (sectionId?: string) => void;
   onNavigateTracking: () => void;
-  activeView: 'home' | 'product' | 'tracking';
+  onNavigateLogin: () => void;
+  onLogout: () => void;
+  customer: CustomerUser | null;
+  activeView: 'home' | 'product' | 'tracking' | 'login';
 }
 
 export function Header({
@@ -18,6 +22,9 @@ export function Header({
   onOpenCart,
   onNavigateHome,
   onNavigateTracking,
+  onNavigateLogin,
+  onLogout,
+  customer,
   activeView,
 }: HeaderProps) {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -180,6 +187,36 @@ export function Header({
                 >
                   <Search className="w-5 h-5" />
                 </button>
+                {customer ? (
+                  <div className="flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-xs font-medium text-slate-700">
+                    <User className="w-3.5 h-3.5 text-herbal-600 shrink-0" />
+                    <span className="hidden sm:inline max-w-24 truncate">
+                      {customer.name.split(' ')[0]}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      title="Keluar akun"
+                      aria-label="Keluar akun"
+                      className="p-1 rounded-full text-slate-500 hover:text-rose-600 hover:bg-white transition-colors"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onNavigateLogin}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap ${
+                      activeView === 'login'
+                        ? 'bg-herbal-600 text-white border-herbal-600'
+                        : 'bg-white text-slate-700 hover:text-herbal-700 hover:bg-herbal-50 border-slate-200'
+                    }`}
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Masuk</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label="Buka keranjang belanja"

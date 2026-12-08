@@ -4,6 +4,27 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './src/services/db.ts';
+import {
+  clearSessionCookie,
+  getAuthenticatedCustomer,
+  loginCustomer,
+  logoutSession,
+  registerCustomer,
+  setSessionCookie,
+} from './src/services/authService.ts';
+import {
+  extractRecommendedProductIds,
+  isGeminiConfigured,
+  sanitizePlainChatOutput,
+  streamThabibResponse,
+  type CartContextItem,
+  type ChatHistoryTurn,
+} from './src/services/thabibAiService.ts';
+import {
+  consumeThabibQuota,
+  getThabibQuota,
+  refundThabibQuota,
+} from './src/services/thabibQuotaService.ts';
 import type { CheckoutFormData, OrderRecord } from './src/types/herbal.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -251,6 +272,212 @@ app.patch('/api/orders/:orderNumber/verify-payment', async (req, res) => {
     return;
   }
   res.json({ order: updated });
+});
+
+// ============================================================================
+// API: Customer Authentication (HttpOnly Session Cookie)
+// ============================================================================
+app.get('/api/auth/me', async (req, res) => {
+  try {
+    const customer = await getAuthenticatedCustomer(req);
+    res.json({ customer });
+  } catch {
+    res.json({ customer: null });
+  }
+});
+
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { name, email, password, phone } = (req.body || {}) as {
+      name?: string;
+      email?: string;
+      password?: string;
+      phone?: string;
+    };
+    const { customer, sessionToken } = await registerCustomer({
+      name: String(name || ''),
+      email: String(email || ''),
+      password: String(password || ''),
+      phone: phone ? String(phone) : undefined,
+    });
+    setSessionCookie(res, sessionToken);
+    res.status(201).json({ customer });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal mendaftarkan akun.' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = (req.body || {}) as {
+      email?: string;
+      password?: string;
+    };
+    const { customer, sessionToken } = await loginCustomer({
+      email: String(email || ''),
+      password: String(password || ''),
+    });
+    setSessionCookie(res, sessionToken);
+    res.json({ customer });
+  } catch (err: any) {
+    res.status(401).json({ error: err?.message || 'Email atau kata sandi salah.' });
+  }
+});
+
+app.post('/api/auth/logout', async (req, res) => {
+  await logoutSession(req);
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+// ============================================================================
+// API: AI Thabib Assistant (Auth-protected, 5 msg / 12h Quota, SSE Streaming)
+// ============================================================================
+app.get('/api/thabib/quota', async (req, res) => {
+  const customer = await getAuthenticatedCustomer(req);
+  if (!customer) {
+    res.status(401).json({
+      error: 'Silakan masuk ke akun Anda terlebih dahulu untuk menggunakan AI Thabib Assistant.',
+      requiresAuth: true,
+    });
+    return;
+  }
+
+  try {
+    const quota = await getThabibQuota(customer.id);
+    res.json({ quota, aiConfigured: isGeminiConfigured() });
+  } catch {
+    res.status(500).json({ error: 'Gagal memuat informasi kuota chat.' });
+  }
+});
+
+app.post('/api/thabib/chat', async (req, res) => {
+  const customer = await getAuthenticatedCustomer(req);
+  if (!customer) {
+    res.status(401).json({
+      error: 'Silakan masuk ke akun Anda terlebih dahulu untuk menggunakan AI Thabib Assistant.',
+      requiresAuth: true,
+    });
+    return;
+  }
+
+  const body = (req.body || {}) as {
+    message?: string;
+    history?: ChatHistoryTurn[];
+    cartItems?: CartContextItem[];
+  };
+
+  const message = String(body.message || '').trim();
+  if (!message) {
+    res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
+    return;
+  }
+  if (message.length > 1000) {
+    res.status(400).json({ error: 'Pesan terlalu panjang. Maksimal 1.000 karakter.' });
+    return;
+  }
+
+  // Enforce backend-only 5 messages / 12 hours quota
+  const quotaCheck = await consumeThabibQuota(customer.id);
+  if (!quotaCheck.allowed) {
+    res.status(429).json({
+      error:
+        'Batas konsultasi Anda telah tercapai (5/5 pesan dalam 12 jam). Kuota akan otomatis direset setelah periode 12 jam berakhir.',
+      quota: quotaCheck.quota,
+    });
+    return;
+  }
+
+  const safeHistory: ChatHistoryTurn[] = Array.isArray(body.history)
+    ? body.history
+        .filter(
+          (h) =>
+            h &&
+            (h.role === 'user' || h.role === 'assistant') &&
+            typeof h.content === 'string' &&
+            h.content.trim().length > 0
+        )
+        .slice(-10)
+        .map((h) => ({
+          role: h.role,
+          content: h.content.slice(0, 1200),
+        }))
+    : [];
+
+  const safeCartItems: CartContextItem[] = Array.isArray(body.cartItems)
+    ? body.cartItems
+        .filter((it) => it && typeof it.name === 'string' && Number(it.qty) > 0)
+        .slice(0, 20)
+        .map((it) => ({
+          productId: Number(it.productId) || 0,
+          name: String(it.name).slice(0, 120),
+          variantLabel: it.variantLabel ? String(it.variantLabel).slice(0, 80) : undefined,
+          qty: Math.max(1, Math.floor(Number(it.qty))),
+        }))
+    : [];
+
+  // Switch to Server-Sent Events for real-time streaming response
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  const sendEvent = (payload: Record<string, unknown>) => {
+    if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  sendEvent({ type: 'meta', quota: quotaCheck.quota });
+
+  let rawReply = '';
+  try {
+    const products = await db.getProducts();
+    const stream = streamThabibResponse({
+      customerName: customer.name,
+      message,
+      history: safeHistory,
+      products,
+      cartItems: safeCartItems,
+    });
+
+    for await (const chunk of stream) {
+      rawReply += chunk;
+      const cleanSoFar = sanitizePlainChatOutput(rawReply);
+      sendEvent({ type: 'update', content: cleanSoFar });
+    }
+
+    const finalClean = sanitizePlainChatOutput(rawReply).trim();
+    if (!finalClean) {
+      throw new Error('Asisten tidak menghasilkan jawaban. Silakan coba lagi.');
+    }
+
+    const recommendedProductIds = extractRecommendedProductIds(finalClean, products);
+    sendEvent({
+      type: 'done',
+      content: finalClean,
+      recommendedProductIds,
+      quota: quotaCheck.quota,
+    });
+    res.end();
+  } catch (err: any) {
+    let latestQuota = quotaCheck.quota;
+    // Refund quota if AI failed before producing any usable text
+    if (!rawReply.trim()) {
+      latestQuota = await refundThabibQuota(customer.id);
+    }
+    const errMsg =
+      err?.message && typeof err.message === 'string'
+        ? err.message
+        : 'Maaf, terjadi gangguan saat menghubungi AI Thabib Assistant. Silakan coba lagi.';
+    sendEvent({
+      type: 'error',
+      error: errMsg,
+      quota: latestQuota,
+    });
+    res.end();
+  }
 });
 
 async function startServer() {
