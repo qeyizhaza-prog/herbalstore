@@ -11,7 +11,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SalesAnalyticsReport } from '../../types/herbal.ts';
 import { formatRupiah } from '../../utils/format.ts';
 
-export function ExecutiveReportTab() {
+interface ExecutiveReportTabProps {
+  realtimeSyncTick?: number;
+}
+
+export function ExecutiveReportTab({ realtimeSyncTick = 0 }: ExecutiveReportTabProps) {
   const [report, setReport] = useState<SalesAnalyticsReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
@@ -31,7 +35,7 @@ export function ExecutiveReportTab() {
 
   useEffect(() => {
     loadReport();
-  }, [loadReport]);
+  }, [loadReport, realtimeSyncTick]);
 
   const handleGenerateAiInsights = async () => {
     setAiLoading(true);

@@ -6,6 +6,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './src/services/db.ts';
 import {
+  broadcastRealtimeEvent,
+  registerRealtimeClient,
+} from './src/services/realtimeHub.ts';
+import {
   clearAdminSession,
   createStaffUser,
   deleteStaffUser,
@@ -132,6 +136,11 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// API: Realtime Server-Sent Events stream for live dashboard & storefront updates
+app.get('/api/events', (req, res) => {
+  registerRealtimeClient(req, res);
+});
+
 // API: Get all categories
 app.get('/api/categories', async (_req, res) => {
   try {
@@ -240,6 +249,8 @@ app.post('/api/orders', async (req, res) => {
 
   try {
     const result = await db.createOrder(body.items, form, body.idempotencyKey);
+    broadcastRealtimeEvent('products_updated', { reason: 'order_created' });
+    broadcastRealtimeEvent('orders_updated', { orderNumber: result.order.orderNumber });
     res.status(201).json(result);
   } catch (err: any) {
     const message = err?.message || 'Gagal membuat pesanan.';
@@ -281,6 +292,7 @@ app.patch('/api/orders/:orderNumber/confirm-delivery', async (req, res) => {
   }
 
   const updated = await db.confirmDelivery(key);
+  broadcastRealtimeEvent('orders_updated', { orderNumber: key });
   res.json({ order: updated });
 });
 
@@ -305,6 +317,7 @@ app.patch('/api/orders/:orderNumber/verify-payment', async (req, res) => {
     res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
     return;
   }
+  broadcastRealtimeEvent('orders_updated', { orderNumber: key });
   res.json({ order: updated });
 });
 
@@ -445,6 +458,7 @@ app.post('/api/admin/categories', async (req, res) => {
       description: String(body.description || ''),
       colorTheme: body.colorTheme || 'emerald',
     });
+    broadcastRealtimeEvent('categories_updated');
     res.status(201).json(result);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Gagal menambah kategori.' });
@@ -457,6 +471,7 @@ app.delete('/api/admin/categories/:slug', async (req, res) => {
     return;
   }
   const result = await db.deleteCategory(req.params.slug);
+  broadcastRealtimeEvent('categories_updated');
   res.json(result);
 });
 
@@ -524,6 +539,7 @@ app.post('/api/admin/products', async (req, res) => {
   try {
     const payload = validateProductBody((req.body || {}) as Partial<CreateProductInput>);
     const result = await db.createProduct(payload);
+    broadcastRealtimeEvent('products_updated', { action: 'create', productId: result.product.id });
     res.status(201).json(result);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Gagal menambahkan produk ke etalase.' });
@@ -549,6 +565,7 @@ app.put('/api/admin/products/:id', async (req, res) => {
       res.status(404).json({ error: 'Produk tidak ditemukan.' });
       return;
     }
+    broadcastRealtimeEvent('products_updated', { action: 'update', productId });
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Gagal memperbarui produk.' });
@@ -577,6 +594,7 @@ app.patch('/api/admin/products/:id', async (req, res) => {
     res.status(404).json({ error: 'Produk tidak ditemukan.' });
     return;
   }
+  broadcastRealtimeEvent('products_updated', { action: 'stock', productId });
   res.json(updated);
 });
 
@@ -593,6 +611,7 @@ app.delete('/api/admin/products/:id', async (req, res) => {
   }
 
   const result = await db.deleteProduct(productId);
+  broadcastRealtimeEvent('products_updated', { action: 'delete', productId });
   res.json(result);
 });
 
@@ -634,6 +653,7 @@ app.patch('/api/admin/orders/:orderNumber/followup', async (req, res) => {
     return;
   }
   const orders = await db.listOrders();
+  broadcastRealtimeEvent('orders_updated', { orderNumber: updated.orderNumber });
   res.json({ order: updated, orders });
 });
 

@@ -33,6 +33,9 @@ import { RoleManagementTab } from './admin/RoleManagementTab.tsx';
 interface AdminDashboardPageProps {
   products: Product[];
   categories: BodyCategory[];
+  realtimeConnected?: boolean;
+  realtimeSyncTick?: number;
+  lastSyncedAt?: string | null;
   onProductsUpdated: (products: Product[]) => void;
   onCategoriesUpdated: (categories: BodyCategory[]) => void;
   onOpenProduct: (product: Product) => void;
@@ -118,6 +121,9 @@ const INITIAL_FORM = {
 export function AdminDashboardPage({
   products,
   categories,
+  realtimeConnected = false,
+  realtimeSyncTick = 0,
+  lastSyncedAt = null,
   onProductsUpdated,
   onCategoriesUpdated,
   onOpenProduct,
@@ -340,6 +346,11 @@ export function AdminDashboardPage({
 
   const handleAdjustStock = async (product: Product, delta: number) => {
     const nextStock = Math.max(0, product.stock + delta);
+    const previousProducts = products;
+    // Optimistic realtime update so KPI & row stock reflect immediately
+    onProductsUpdated(
+      products.map((p) => (p.id === product.id ? { ...p, stock: nextStock } : p))
+    );
     setBusyProductId(product.id);
     try {
       const res = await fetch(`/api/admin/products/${product.id}`, {
@@ -352,8 +363,12 @@ export function AdminDashboardPage({
       if (res.ok && data.products) {
         onProductsUpdated(data.products);
       } else {
+        onProductsUpdated(previousProducts);
         onShowToast(data.error || 'Gagal mengubah stok.');
       }
+    } catch {
+      onProductsUpdated(previousProducts);
+      onShowToast('Gagal terhubung ke server.');
     } finally {
       setBusyProductId(null);
     }
@@ -518,6 +533,24 @@ export function AdminDashboardPage({
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               {roleMeta.title}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                realtimeConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-100 text-slate-500 border-slate-200'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  realtimeConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
+              {realtimeConnected
+                ? lastSyncedAt
+                  ? `Live Realtime • ${lastSyncedAt}`
+                  : 'Live Realtime'
+                : 'Menghubungkan...'}
             </span>
             <span className="text-xs text-slate-500 font-medium">{staff.email}</span>
           </div>
@@ -1148,7 +1181,10 @@ export function AdminDashboardPage({
 
       {/* TAB 4: Order Follow Up (Super Admin & Kasir) */}
       {activeTab === 'orders' && allowedTabs.includes('orders') && (
-        <OrderFollowUpTab onShowToast={onShowToast} />
+        <OrderFollowUpTab
+          realtimeSyncTick={realtimeSyncTick}
+          onShowToast={onShowToast}
+        />
       )}
 
       {/* TAB 5: Staff Role Management (Super Admin only) */}
@@ -1157,7 +1193,9 @@ export function AdminDashboardPage({
       )}
 
       {/* TAB 6: Executive Sales Report & Marketing Advisor (Pimpinan & Super Admin) */}
-      {activeTab === 'reports' && allowedTabs.includes('reports') && <ExecutiveReportTab />}
+      {activeTab === 'reports' && allowedTabs.includes('reports') && (
+        <ExecutiveReportTab realtimeSyncTick={realtimeSyncTick} />
+      )}
     </main>
   );
 }

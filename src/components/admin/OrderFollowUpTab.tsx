@@ -12,6 +12,7 @@ import type { OrderRecord, OrderStatus, PaymentStatus } from '../../types/herbal
 import { formatRupiah } from '../../utils/format.ts';
 
 interface OrderFollowUpTabProps {
+  realtimeSyncTick?: number;
   onShowToast: (msg: string) => void;
 }
 
@@ -24,7 +25,10 @@ const STATUS_FILTERS: Array<OrderStatus | 'Semua'> = [
   'Dibatalkan',
 ];
 
-export function OrderFollowUpTab({ onShowToast }: OrderFollowUpTabProps) {
+export function OrderFollowUpTab({
+  realtimeSyncTick = 0,
+  onShowToast,
+}: OrderFollowUpTabProps) {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<OrderStatus | 'Semua'>('Semua');
@@ -46,7 +50,7 @@ export function OrderFollowUpTab({ onShowToast }: OrderFollowUpTabProps) {
 
   useEffect(() => {
     fetchOrders();
-  }, [fetchOrders]);
+  }, [fetchOrders, realtimeSyncTick]);
 
   const handleFollowUp = async (
     orderNumber: string,

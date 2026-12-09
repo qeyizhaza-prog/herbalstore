@@ -53,6 +53,9 @@ function loadCartForCustomer(customerId: string | null): CartItem[] {
 export default function App() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
   const [categories, setCategories] = useState<BodyCategory[]>(CATEGORIES);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [realtimeSyncTick, setRealtimeSyncTick] = useState(0);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking' | 'login' | 'admin'>('home');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategorySlug | 'all'>('all');
@@ -110,6 +113,71 @@ export default function App() {
       // Ignore storage quota issues
     }
   }, [cartItems, cartOwnerId, customer?.id]);
+
+  // Subscribe to Server-Sent Events (/api/events) for live realtime dashboard & catalog sync
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const es = new EventSource('/api/events');
+
+    const refreshProducts = () => {
+      fetch('/api/products', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { products?: Product[] } | null) => {
+          if (data?.products) {
+            setProducts(data.products);
+            setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+          }
+        })
+        .catch(() => {});
+    };
+
+    const refreshCategories = () => {
+      fetch('/api/categories', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { categories?: BodyCategory[] } | null) => {
+          if (data?.categories) {
+            setCategories(data.categories);
+            setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+          }
+        })
+        .catch(() => {});
+    };
+
+    es.onopen = () => {
+      setRealtimeConnected(true);
+    };
+
+    es.onerror = () => {
+      setRealtimeConnected(false);
+    };
+
+    es.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data) as {
+          type?: 'connected' | 'products_updated' | 'categories_updated' | 'orders_updated';
+        };
+        if (payload.type === 'connected') {
+          setRealtimeConnected(true);
+        } else if (payload.type === 'products_updated') {
+          refreshProducts();
+          setRealtimeSyncTick((t) => t + 1);
+        } else if (payload.type === 'categories_updated') {
+          refreshCategories();
+          setRealtimeSyncTick((t) => t + 1);
+        } else if (payload.type === 'orders_updated') {
+          setRealtimeSyncTick((t) => t + 1);
+          setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+        }
+      } catch {
+        // Ignore malformed SSE event
+      }
+    };
+
+    return () => {
+      es.close();
+      setRealtimeConnected(false);
+    };
+  }, []);
 
   useEffect(() => {
     fetch('/api/categories')
@@ -619,6 +687,9 @@ export default function App() {
         <AdminDashboardPage
           products={products}
           categories={categories}
+          realtimeConnected={realtimeConnected}
+          realtimeSyncTick={realtimeSyncTick}
+          lastSyncedAt={lastSyncedAt}
           onProductsUpdated={setProducts}
           onCategoriesUpdated={setCategories}
           onOpenProduct={handleOpenProduct}
