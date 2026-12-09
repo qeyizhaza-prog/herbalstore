@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import type { Product } from '../types/herbal.ts';
+import type { Product, SalesAnalyticsReport } from '../types/herbal.ts';
 
 export interface ChatHistoryTurn {
   role: 'user' | 'assistant';
@@ -184,4 +184,33 @@ export async function* streamThabibResponse(params: {
       yield rawText;
     }
   }
+}
+
+export async function generateMarketingInsights(report: SalesAnalyticsReport): Promise<string> {
+  if (!isGeminiConfigured()) {
+    throw new Error('GEMINI_API_KEY belum dikonfigurasi di server.');
+  }
+
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const summaryPrompt = `Anda adalah Konsultan Strategi Marketing & Bisnis E-Commerce Herbal untuk Pimpinan HerbalStore Indonesia.
+Berikut adalah data laporan transaksi aktual toko:
+- Total Pesanan: ${report.totalOrders} (Dibayar: ${report.paidOrders}, Menunggu Bayar: ${report.pendingOrders}, Selesai: ${report.completedOrders}, Dibatalkan: ${report.cancelledOrders})
+- Total Omzet Terbayar: Rp ${report.totalRevenue.toLocaleString('id-ID')}
+- Potensi Omzet Tertahan: Rp ${report.potentialRevenue.toLocaleString('id-ID')}
+- Rata-rata Nilai Order (AOV): Rp ${report.averageOrderValue.toLocaleString('id-ID')}
+- Konversi Pembayaran: ${report.paymentConversionRate}%
+- Produk Terlaris: ${report.topProducts.map((p) => `${p.name} (${p.unitsSold} terjual, omzet Rp ${p.revenue.toLocaleString('id-ID')}, sisa stok ${p.currentStock})`).join('; ') || 'Belum ada'}
+- Produk Stok Menipis: ${report.lowStockProducts.map((p) => `${p.name} (sisa ${p.stock})`).join('; ') || 'Tidak ada'}
+- Kategori: ${report.categoryBreakdown.map((c) => `${c.categoryLabel} (${c.productCount} produk, ${c.unitsSold} terjual)`).join('; ')}
+
+Berikan analisis eksekutif singkat dan 4 langkah konkret yang perlu segera dilakukan untuk mengoptimalkan marketing, menaikkan omzet, dan meningkatkan repeat order.
+Gunakan bahasa Indonesia profesional yang ringkas, dalam bentuk paragraf pendek dan poin bernomor (1. 2. 3. 4.). Jangan gunakan karakter Markdown seperti **, *, #, atau tag HTML.`;
+
+  const response = await ai.models.generateContent({
+    model: DEFAULT_MODEL,
+    contents: [{ role: 'user', parts: [{ text: summaryPrompt }] }],
+    config: { temperature: 0.5, maxOutputTokens: 650 },
+  });
+
+  return sanitizePlainChatOutput(response.text || '').trim();
 }

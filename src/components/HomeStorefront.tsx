@@ -26,13 +26,14 @@ import {
   Wind,
   X,
 } from 'lucide-react';
-import { CATEGORIES, HERO_IMAGE } from '../data/catalog.ts';
-import type { CategorySlug, Product } from '../types/herbal.ts';
+import { CATEGORIES as DEFAULT_CATEGORIES, HERO_IMAGE } from '../data/catalog.ts';
+import type { BodyCategory, CategorySlug, Product } from '../types/herbal.ts';
 import { formatRupiah } from '../utils/format.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
 interface HomeStorefrontProps {
   products: Product[];
+  categories?: BodyCategory[];
   activeCategory: CategorySlug | 'all';
   searchQuery: string;
   onSelectCategory: (category: CategorySlug | 'all') => void;
@@ -59,11 +60,14 @@ function CategoryIcon({ slug, className }: { slug: CategorySlug; className?: str
       return <Flower className={className} />;
     case 'lainnya':
       return <Shield className={className} />;
+    default:
+      return <Leaf className={className} />;
   }
 }
 
 export function HomeStorefront({
   products,
+  categories = DEFAULT_CATEGORIES,
   activeCategory,
   searchQuery,
   onSelectCategory,
@@ -85,7 +89,7 @@ export function HomeStorefront({
   });
 
   const activeCategoryObj =
-    activeCategory !== 'all' ? CATEGORIES.find((c) => c.slug === activeCategory) : undefined;
+    activeCategory !== 'all' ? categories.find((c) => c.slug === activeCategory) : undefined;
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -251,7 +255,7 @@ export function HomeStorefront({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4">
-            {CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const isSelected = activeCategory === cat.slug;
               return (
                 <button
@@ -327,7 +331,7 @@ export function HomeStorefront({
               >
                 Semua Produk
               </button>
-              {CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <button
                   key={cat.slug}
                   type="button"
@@ -375,7 +379,7 @@ export function HomeStorefront({
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
               {filteredProducts.map((product) => {
                 const catStyle =
-                  CATEGORIES.find((c) => c.slug === product.category)?.badgeClass ||
+                  categories.find((c) => c.slug === product.category)?.badgeClass ||
                   'bg-herbal-50 text-herbal-700 border-herbal-200';
                 const outOfStock = product.stock <= 0;
 

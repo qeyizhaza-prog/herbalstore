@@ -7,9 +7,13 @@ import { fileURLToPath } from 'url';
 import { db } from './src/services/db.ts';
 import {
   clearAdminSession,
-  createAdminSession,
-  isAdminAuthenticated,
-  verifyAdminPassword,
+  createStaffUser,
+  deleteStaffUser,
+  getAuthenticatedStaff,
+  hasStaffRole,
+  listStaffUsers,
+  loginStaff,
+  updateStaffUser,
 } from './src/services/adminAuthService.ts';
 import {
   clearSessionCookie,
@@ -25,6 +29,7 @@ import {
 } from './src/services/authService.ts';
 import {
   extractRecommendedProductIds,
+  generateMarketingInsights,
   isGeminiConfigured,
   sanitizePlainChatOutput,
   streamThabibResponse,
@@ -37,10 +42,13 @@ import {
   refundThabibQuota,
 } from './src/services/thabibQuotaService.ts';
 import type {
-  CategorySlug,
   CheckoutFormData,
+  CreateCategoryInput,
   CreateProductInput,
   OrderRecord,
+  OrderStatus,
+  PaymentStatus,
+  StaffRole,
 } from './src/types/herbal.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -122,6 +130,16 @@ app.get('/api/health', (_req, res) => {
     database: db.isConfigured ? 'supabase' : 'in-memory-fallback',
     timestamp: new Date().toISOString(),
   });
+});
+
+// API: Get all categories
+app.get('/api/categories', async (_req, res) => {
+  try {
+    const categories = await db.getCategories();
+    res.json({ categories });
+  } catch {
+    res.status(500).json({ error: 'Gagal memuat kategori sistem tubuh.' });
+  }
 });
 
 // API: Get all products
@@ -380,33 +398,30 @@ app.post('/api/auth/logout', async (req, res) => {
 });
 
 // ============================================================================
-// API: Admin Mode (Authentication & Product Showcase CRUD)
+// API: Multi-Role Staff Panel (Super Admin, Admin, Kasir, Pimpinan)
 // ============================================================================
-const VALID_CATEGORIES: CategorySlug[] = [
-  'pencernaan',
-  'darah',
-  'pernapasan',
-  'perkemihan',
-  'otak',
-  'reproduksi',
-  'lainnya',
-];
+const VALID_STAFF_ROLES: StaffRole[] = ['super_admin', 'admin', 'kasir', 'pimpinan'];
 
 app.get('/api/admin/me', (req, res) => {
+  const staff = getAuthenticatedStaff(req);
   res.json({
-    isAdmin: isAdminAuthenticated(req),
-    isDefaultPasscode: !process.env.ADMIN_PASSWORD,
+    staff,
+    isAdmin: Boolean(staff),
   });
 });
 
 app.post('/api/admin/login', (req, res) => {
-  const passcode = String((req.body as { passcode?: string })?.passcode || '');
-  if (!verifyAdminPassword(passcode)) {
-    res.status(401).json({ error: 'Kata sandi admin salah. Silakan periksa kembali.' });
-    return;
+  const body = (req.body || {}) as { email?: string; password?: string; passcode?: string };
+  try {
+    const staff = loginStaff(
+      String(body.email || ''),
+      String(body.password || body.passcode || ''),
+      res
+    );
+    res.json({ staff, isAdmin: true });
+  } catch (err: any) {
+    res.status(401).json({ error: err?.message || 'Email atau kata sandi salah.' });
   }
-  createAdminSession(res);
-  res.json({ isAdmin: true });
 });
 
 app.post('/api/admin/logout', (req, res) => {
@@ -414,43 +429,55 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/admin/products', async (req, res) => {
-  if (!isAdminAuthenticated(req)) {
-    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+// --- Kategori Sistem Tubuh (super_admin, admin) ---
+app.post('/api/admin/categories', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Admin yang dapat menambah kategori.' });
     return;
   }
 
-  const body = (req.body || {}) as Partial<CreateProductInput>;
+  const body = (req.body || {}) as Partial<CreateCategoryInput>;
+  try {
+    const result = await db.createCategory({
+      name: String(body.name || ''),
+      slug: body.slug ? String(body.slug) : undefined,
+      shortDesc: String(body.shortDesc || ''),
+      description: String(body.description || ''),
+      colorTheme: body.colorTheme || 'emerald',
+    });
+    res.status(201).json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal menambah kategori.' });
+  }
+});
+
+app.delete('/api/admin/categories/:slug', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak.' });
+    return;
+  }
+  const result = await db.deleteCategory(req.params.slug);
+  res.json(result);
+});
+
+// --- Produk Etalase (super_admin, admin) ---
+function validateProductBody(body: Partial<CreateProductInput>) {
   const name = String(body.name || '').trim();
   const shortBenefit = String(body.shortBenefit || '').trim();
   const description = String(body.description || '').trim();
-  const category = body.category as CategorySlug;
+  const category = String(body.category || '').trim();
   const price = Number(body.price);
   const stock = Number(body.stock);
 
-  if (name.length < 3) {
-    res.status(400).json({ error: 'Nama produk minimal 3 karakter.' });
-    return;
-  }
-  if (!VALID_CATEGORIES.includes(category)) {
-    res.status(400).json({ error: 'Kategori sistem tubuh tidak valid.' });
-    return;
-  }
-  if (!shortBenefit) {
-    res.status(400).json({ error: 'Manfaat singkat produk wajib diisi.' });
-    return;
-  }
-  if (!description) {
-    res.status(400).json({ error: 'Deskripsi produk wajib diisi.' });
-    return;
-  }
+  if (name.length < 3) throw new Error('Nama produk minimal 3 karakter.');
+  if (!category) throw new Error('Kategori sistem tubuh wajib dipilih.');
+  if (!shortBenefit) throw new Error('Manfaat singkat produk wajib diisi.');
+  if (!description) throw new Error('Deskripsi produk wajib diisi.');
   if (!Number.isFinite(price) || price < 1000) {
-    res.status(400).json({ error: 'Harga produk harus minimal Rp 1.000.' });
-    return;
+    throw new Error('Harga produk harus minimal Rp 1.000.');
   }
   if (!Number.isFinite(stock) || stock < 0) {
-    res.status(400).json({ error: 'Stok produk tidak boleh negatif.' });
-    return;
+    throw new Error('Stok produk tidak boleh negatif.');
   }
 
   const composition = Array.isArray(body.composition)
@@ -467,35 +494,70 @@ app.post('/api/admin/products', async (req, res) => {
         }))
     : undefined;
 
+  return {
+    name,
+    brand: String(body.brand || '').trim(),
+    category,
+    shortBenefit,
+    description,
+    price,
+    stock,
+    packageSize: String(body.packageSize || '').trim(),
+    registrationNumber: String(body.registrationNumber || '').trim(),
+    image: String(body.image || '').trim(),
+    composition,
+    usageInstruction: String(body.usageInstruction || '').trim(),
+    warnings: String(body.warnings || '').trim(),
+    storage: String(body.storage || '').trim(),
+    batchCode: String(body.batchCode || '').trim(),
+    expiryDate: String(body.expiryDate || '').trim(),
+    variants: variants && variants.length > 0 ? variants : undefined,
+  } satisfies CreateProductInput;
+}
+
+app.post('/api/admin/products', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Admin yang dapat menambah produk.' });
+    return;
+  }
+
   try {
-    const result = await db.createProduct({
-      name,
-      brand: String(body.brand || '').trim(),
-      category,
-      shortBenefit,
-      description,
-      price,
-      stock,
-      packageSize: String(body.packageSize || '').trim(),
-      registrationNumber: String(body.registrationNumber || '').trim(),
-      image: String(body.image || '').trim(),
-      composition,
-      usageInstruction: String(body.usageInstruction || '').trim(),
-      warnings: String(body.warnings || '').trim(),
-      storage: String(body.storage || '').trim(),
-      batchCode: String(body.batchCode || '').trim(),
-      expiryDate: String(body.expiryDate || '').trim(),
-      variants: variants && variants.length > 0 ? variants : undefined,
-    });
+    const payload = validateProductBody((req.body || {}) as Partial<CreateProductInput>);
+    const result = await db.createProduct(payload);
     res.status(201).json(result);
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Gagal menambahkan produk ke etalase.' });
+    res.status(400).json({ error: err?.message || 'Gagal menambahkan produk ke etalase.' });
+  }
+});
+
+app.put('/api/admin/products/:id', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Admin yang dapat mengubah produk.' });
+    return;
+  }
+
+  const productId = Number(req.params.id);
+  if (!Number.isFinite(productId)) {
+    res.status(400).json({ error: 'ID produk tidak valid.' });
+    return;
+  }
+
+  try {
+    const payload = validateProductBody((req.body || {}) as Partial<CreateProductInput>);
+    const result = await db.updateProduct(productId, payload);
+    if (!result) {
+      res.status(404).json({ error: 'Produk tidak ditemukan.' });
+      return;
+    }
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal memperbarui produk.' });
   }
 });
 
 app.patch('/api/admin/products/:id', async (req, res) => {
-  if (!isAdminAuthenticated(req)) {
-    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak.' });
     return;
   }
 
@@ -519,8 +581,8 @@ app.patch('/api/admin/products/:id', async (req, res) => {
 });
 
 app.delete('/api/admin/products/:id', async (req, res) => {
-  if (!isAdminAuthenticated(req)) {
-    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+  if (!hasStaffRole(req, ['super_admin', 'admin'])) {
+    res.status(403).json({ error: 'Akses ditolak.' });
     return;
   }
 
@@ -532,6 +594,152 @@ app.delete('/api/admin/products/:id', async (req, res) => {
 
   const result = await db.deleteProduct(productId);
   res.json(result);
+});
+
+// --- Follow Up Transaksi (super_admin, kasir) ---
+app.get('/api/admin/orders', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'kasir'])) {
+    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Kasir yang dapat mengelola transaksi.' });
+    return;
+  }
+  try {
+    const orders = await db.listOrders();
+    res.json({ orders });
+  } catch {
+    res.status(500).json({ error: 'Gagal memuat daftar transaksi.' });
+  }
+});
+
+app.patch('/api/admin/orders/:orderNumber/followup', async (req, res) => {
+  const actor = hasStaffRole(req, ['super_admin', 'kasir']);
+  if (!actor) {
+    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Kasir yang dapat follow up transaksi.' });
+    return;
+  }
+
+  const body = (req.body || {}) as {
+    status?: OrderStatus;
+    paymentStatus?: PaymentStatus;
+    courierName?: string;
+    awbNumber?: string;
+    note?: string;
+  };
+
+  const updated = await db.followUpOrder(req.params.orderNumber, {
+    ...body,
+    actorName: `${actor.name} (${actor.role === 'super_admin' ? 'Super Admin' : 'Kasir'})`,
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Pesanan tidak ditemukan.' });
+    return;
+  }
+  const orders = await db.listOrders();
+  res.json({ order: updated, orders });
+});
+
+// --- Manajemen Role User (super_admin ONLY) ---
+app.get('/api/admin/staff', (req, res) => {
+  if (!hasStaffRole(req, ['super_admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Fitur manajemen role khusus Super Admin.' });
+    return;
+  }
+  res.json({ staffList: listStaffUsers() });
+});
+
+app.post('/api/admin/staff', (req, res) => {
+  if (!hasStaffRole(req, ['super_admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Fitur manajemen role khusus Super Admin.' });
+    return;
+  }
+  const body = (req.body || {}) as {
+    name?: string;
+    email?: string;
+    role?: StaffRole;
+    password?: string;
+  };
+  if (!body.role || !VALID_STAFF_ROLES.includes(body.role)) {
+    res.status(400).json({ error: 'Role staff tidak valid.' });
+    return;
+  }
+  try {
+    const created = createStaffUser({
+      name: String(body.name || ''),
+      email: String(body.email || ''),
+      role: body.role,
+      password: String(body.password || ''),
+    });
+    res.status(201).json({ staff: created, staffList: listStaffUsers() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal menambah user staff.' });
+  }
+});
+
+app.patch('/api/admin/staff/:id', (req, res) => {
+  if (!hasStaffRole(req, ['super_admin'])) {
+    res.status(403).json({ error: 'Akses ditolak. Fitur manajemen role khusus Super Admin.' });
+    return;
+  }
+  const body = (req.body || {}) as {
+    name?: string;
+    role?: StaffRole;
+    active?: boolean;
+    password?: string;
+  };
+  if (body.role && !VALID_STAFF_ROLES.includes(body.role)) {
+    res.status(400).json({ error: 'Role staff tidak valid.' });
+    return;
+  }
+  const updated = updateStaffUser(req.params.id, body);
+  if (!updated) {
+    res.status(404).json({ error: 'User staff tidak ditemukan.' });
+    return;
+  }
+  res.json({ staff: updated, staffList: listStaffUsers() });
+});
+
+app.delete('/api/admin/staff/:id', (req, res) => {
+  const actor = hasStaffRole(req, ['super_admin']);
+  if (!actor) {
+    res.status(403).json({ error: 'Akses ditolak. Fitur manajemen role khusus Super Admin.' });
+    return;
+  }
+  try {
+    deleteStaffUser(req.params.id, actor.id);
+    res.json({ ok: true, staffList: listStaffUsers() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Gagal menghapus user staff.' });
+  }
+});
+
+// --- Report, Analisis Transaksi & Saran Marketing (super_admin, pimpinan) ---
+app.get('/api/admin/reports', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'pimpinan'])) {
+    res.status(403).json({ error: 'Akses ditolak. Laporan khusus Pimpinan & Super Admin.' });
+    return;
+  }
+  try {
+    const report = await db.getSalesAnalytics();
+    res.json({ report });
+  } catch {
+    res.status(500).json({ error: 'Gagal memuat laporan & analisis transaksi.' });
+  }
+});
+
+app.post('/api/admin/reports/ai-insights', async (req, res) => {
+  if (!hasStaffRole(req, ['super_admin', 'pimpinan'])) {
+    res.status(403).json({ error: 'Akses ditolak. Analisis AI khusus Pimpinan & Super Admin.' });
+    return;
+  }
+  try {
+    const report = await db.getSalesAnalytics();
+    const insights = await generateMarketingInsights(report);
+    res.json({ insights });
+  } catch (err: any) {
+    console.error('[Admin AI Insights] Error:', err);
+    res.status(500).json({
+      error: 'Gagal menghasilkan analisis AI marketing saat ini. Silakan coba lagi.',
+    });
+  }
 });
 
 // ============================================================================

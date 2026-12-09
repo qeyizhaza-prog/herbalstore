@@ -1,28 +1,40 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
+  ClipboardList,
   ExternalLink,
+  FolderPlus,
   Image as ImageIcon,
   Layers,
   Loader2,
   Lock,
   LogOut,
+  Mail,
   Minus,
   Package,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
   Trash2,
+  Users,
+  X,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { CATEGORIES } from '../data/catalog.ts';
-import type { CategorySlug, Product } from '../types/herbal.ts';
+import type { BodyCategory, CategorySlug, Product, StaffRole, StaffUser } from '../types/herbal.ts';
 import { formatRupiah } from '../utils/format.ts';
+import { CategoryManagerTab } from './admin/CategoryManagerTab.tsx';
+import { ExecutiveReportTab } from './admin/ExecutiveReportTab.tsx';
+import { OrderFollowUpTab } from './admin/OrderFollowUpTab.tsx';
+import { RoleManagementTab } from './admin/RoleManagementTab.tsx';
 
 interface AdminDashboardPageProps {
   products: Product[];
+  categories: BodyCategory[];
   onProductsUpdated: (products: Product[]) => void;
+  onCategoriesUpdated: (categories: BodyCategory[]) => void;
   onOpenProduct: (product: Product) => void;
   onBackHome: () => void;
   onShowToast: (msg: string) => void;
@@ -32,6 +44,55 @@ interface VariantDraft {
   label: string;
   price: string;
   stock: string;
+}
+
+type AdminTab = 'list' | 'form' | 'categories' | 'orders' | 'roles' | 'reports';
+
+const ROLE_LABELS: Record<StaffRole, { title: string; badgeClass: string; subtitle: string }> = {
+  super_admin: {
+    title: 'Super Admin (Full Akses)',
+    badgeClass: 'bg-herbal-900 text-emerald-300',
+    subtitle: 'Akses penuh: etalase produk, kategori, follow up transaksi, manajemen role, & report eksekutif.',
+  },
+  admin: {
+    title: 'Admin Etalase',
+    badgeClass: 'bg-emerald-700 text-white',
+    subtitle: 'Kelola etalase produk, update stok & detail produk, serta entri kategori sistem tubuh.',
+  },
+  kasir: {
+    title: 'Kasir Operasional',
+    badgeClass: 'bg-sky-700 text-white',
+    subtitle: 'Follow up transaksi masuk, verifikasi pembayaran, dan pembaruan status pengiriman.',
+  },
+  pimpinan: {
+    title: 'Pimpinan',
+    badgeClass: 'bg-indigo-700 text-white',
+    subtitle: 'Laporan transaksi, analisis performa penjualan, dan saran optimasi marketing.',
+  },
+};
+
+const QUICK_DEMO_ROLES: Array<{
+  roleLabel: string;
+  email: string;
+  password: string;
+}> = [
+  { roleLabel: 'Super Admin', email: 'superadmin@herbalstore.id', password: 'super123' },
+  { roleLabel: 'Admin Etalase', email: 'admin@herbalstore.id', password: 'admin123' },
+  { roleLabel: 'Kasir', email: 'kasir@herbalstore.id', password: 'kasir123' },
+  { roleLabel: 'Pimpinan', email: 'pimpinan@herbalstore.id', password: 'pimpinan123' },
+];
+
+function getDefaultTabForRole(role: StaffRole): AdminTab {
+  if (role === 'kasir') return 'orders';
+  if (role === 'pimpinan') return 'reports';
+  return 'list';
+}
+
+function getAllowedTabsForRole(role: StaffRole): AdminTab[] {
+  if (role === 'super_admin') return ['list', 'form', 'categories', 'orders', 'roles', 'reports'];
+  if (role === 'admin') return ['list', 'form', 'categories'];
+  if (role === 'kasir') return ['orders'];
+  return ['reports'];
 }
 
 const INITIAL_FORM = {
@@ -56,20 +117,23 @@ const INITIAL_FORM = {
 
 export function AdminDashboardPage({
   products,
+  categories,
   onProductsUpdated,
+  onCategoriesUpdated,
   onOpenProduct,
   onBackHome,
   onShowToast,
 }: AdminDashboardPageProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [isDefaultPasscode, setIsDefaultPasscode] = useState(false);
+  const [staff, setStaff] = useState<StaffUser | null>(null);
 
-  const [passcode, setPasscode] = useState('');
+  const [loginEmail, setLoginEmail] = useState('superadmin@herbalstore.id');
+  const [loginPassword, setLoginPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'add' | 'list'>('add');
+  const [activeTab, setActiveTab] = useState<AdminTab>('list');
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [variants, setVariants] = useState<VariantDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -82,17 +146,19 @@ export function AdminDashboardPage({
   useEffect(() => {
     fetch('/api/admin/me', { credentials: 'same-origin' })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { isAdmin?: boolean; isDefaultPasscode?: boolean } | null) => {
-        setIsAdmin(Boolean(data?.isAdmin));
-        setIsDefaultPasscode(Boolean(data?.isDefaultPasscode));
+      .then((data: { staff?: StaffUser | null } | null) => {
+        if (data?.staff) {
+          setStaff(data.staff);
+          setActiveTab(getDefaultTabForRole(data.staff.role));
+        } else {
+          setStaff(null);
+        }
       })
-      .catch(() => {
-        setIsAdmin(false);
-      })
+      .catch(() => setStaff(null))
       .finally(() => setCheckingAuth(false));
   }, []);
 
-  const handleAdminLogin = async (e: FormEvent) => {
+  const handleStaffLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
     setAuthLoading(true);
@@ -101,16 +167,17 @@ export function AdminDashboardPage({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
       });
-      const data = (await res.json()) as { isAdmin?: boolean; error?: string };
-      if (!res.ok || !data.isAdmin) {
-        setAuthError(data.error || 'Kata sandi admin tidak valid.');
+      const data = (await res.json()) as { staff?: StaffUser; error?: string };
+      if (!res.ok || !data.staff) {
+        setAuthError(data.error || 'Email atau kata sandi salah.');
         return;
       }
-      setIsAdmin(true);
-      setPasscode('');
-      onShowToast('Mode Admin aktif. Anda dapat mengelola etalase produk.');
+      setStaff(data.staff);
+      setActiveTab(getDefaultTabForRole(data.staff.role));
+      setLoginPassword('');
+      onShowToast(`Masuk sebagai ${data.staff.name} (${ROLE_LABELS[data.staff.role].title}).`);
     } catch {
       setAuthError('Gagal terhubung ke server.');
     } finally {
@@ -118,21 +185,65 @@ export function AdminDashboardPage({
     }
   };
 
-  const handleAdminLogout = async () => {
+  const handleStaffLogout = async () => {
     try {
       await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
     } catch {
       // Ignore network errors
     }
-    setIsAdmin(false);
-    onShowToast('Keluar dari Mode Admin.');
+    setStaff(null);
+    setEditingProductId(null);
+    onShowToast('Keluar dari Mode Staff / Admin.');
+  };
+
+  const startCreateProduct = () => {
+    setEditingProductId(null);
+    setForm({
+      ...INITIAL_FORM,
+      category: categories[0]?.slug || 'pencernaan',
+    });
+    setVariants([]);
+    setFormError(null);
+    setFormNotice(null);
+    setActiveTab('form');
+  };
+
+  const startEditProduct = (prod: Product) => {
+    setEditingProductId(prod.id);
+    setForm({
+      name: prod.name,
+      brand: prod.brand,
+      category: prod.category,
+      shortBenefit: prod.shortBenefit,
+      description: prod.description,
+      price: String(prod.price),
+      stock: String(prod.stock),
+      packageSize: prod.packageSize,
+      registrationNumber: prod.registrationNumber,
+      image: prod.image,
+      compositionText: prod.composition.join('\n'),
+      usageInstruction: prod.usageInstruction,
+      warnings: prod.warnings,
+      storage: prod.storage,
+      batchCode: prod.batchCode,
+      expiryDate: prod.expiryDate,
+    });
+    setVariants(
+      prod.variants
+        ? prod.variants.map((v) => ({
+            label: v.label,
+            price: String(v.price),
+            stock: String(v.stock),
+          }))
+        : []
+    );
+    setFormError(null);
+    setFormNotice(null);
+    setActiveTab('form');
   };
 
   const handleAddVariant = () => {
-    setVariants((prev) => [
-      ...prev,
-      { label: '', price: form.price || '85000', stock: '10' },
-    ]);
+    setVariants((prev) => [...prev, { label: '', price: form.price || '85000', stock: '10' }]);
   };
 
   const handleRemoveVariant = (idx: number) => {
@@ -159,8 +270,12 @@ export function AdminDashboardPage({
           stock: Number(v.stock) || 0,
         }));
 
-      const res = await fetch('/api/admin/products', {
-        method: 'POST',
+      const isEdit = editingProductId !== null;
+      const endpoint = isEdit ? `/api/admin/products/${editingProductId}` : '/api/admin/products';
+      const method = isEdit ? 'PUT' : 'POST';
+
+      const res = await fetch(endpoint, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
@@ -191,26 +306,31 @@ export function AdminDashboardPage({
         error?: string;
       };
 
-      if (res.status === 401) {
-        setIsAdmin(false);
-        setAuthError('Sesi admin berakhir. Silakan masuk kembali.');
+      if (res.status === 401 || res.status === 403) {
+        setFormError(data.error || 'Akses ditolak.');
         return;
       }
 
       if (!res.ok || !data.product) {
-        setFormError(data.error || 'Gagal menambahkan produk ke etalase.');
+        setFormError(data.error || 'Gagal menyimpan data produk.');
         return;
       }
 
       if (data.products) {
         onProductsUpdated(data.products);
       }
+      setEditingProductId(null);
       setForm(INITIAL_FORM);
       setVariants([]);
       if (data.warning) {
         setFormNotice(data.warning);
       }
-      onShowToast(`Produk "${data.product.name}" berhasil ditambahkan ke etalase!`);
+      onShowToast(
+        isEdit
+          ? `Produk "${data.product.name}" berhasil diperbarui!`
+          : `Produk "${data.product.name}" berhasil ditambahkan ke etalase!`
+      );
+      setActiveTab('list');
     } catch {
       setFormError('Tidak dapat terhubung ke server. Coba lagi.');
     } finally {
@@ -231,8 +351,8 @@ export function AdminDashboardPage({
       const data = (await res.json()) as { products?: Product[]; error?: string };
       if (res.ok && data.products) {
         onProductsUpdated(data.products);
-      } else if (res.status === 401) {
-        setIsAdmin(false);
+      } else {
+        onShowToast(data.error || 'Gagal mengubah stok.');
       }
     } finally {
       setBusyProductId(null);
@@ -251,8 +371,6 @@ export function AdminDashboardPage({
       if (res.ok && data.products) {
         onProductsUpdated(data.products);
         onShowToast(`"${product.name}" dihapus dari etalase.`);
-      } else if (res.status === 401) {
-        setIsAdmin(false);
       }
     } finally {
       setBusyProductId(null);
@@ -267,10 +385,10 @@ export function AdminDashboardPage({
     );
   }
 
-  // Admin Passcode Gate
-  if (!isAdmin) {
+  // Multi-Role Staff Login Screen
+  if (!staff) {
     return (
-      <main className="flex-1 py-12 sm:py-16 px-4 bg-gradient-to-b from-slate-100/70 via-surface-base to-surface-base">
+      <main className="flex-1 py-10 sm:py-16 px-4 bg-gradient-to-b from-slate-100/70 via-surface-base to-surface-base">
         <div className="max-w-md mx-auto">
           <button
             type="button"
@@ -286,13 +404,13 @@ export function AdminDashboardPage({
               <div className="w-12 h-12 rounded-2xl bg-herbal-900 text-white flex items-center justify-center mx-auto mb-3.5">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <h1 className="text-xl font-bold text-herbal-dark">Mode Admin HerbalStore</h1>
+              <h1 className="text-xl font-bold text-herbal-dark">Portal Manajemen HerbalStore</h1>
               <p className="text-sm text-slate-500 mt-1">
-                Masukkan kata sandi admin untuk menambah dan mengelola etalase produk.
+                Masuk sesuai role Anda (Super Admin, Admin Etalase, Kasir, atau Pimpinan).
               </p>
             </div>
 
-            <form onSubmit={handleAdminLogin} className="p-6 space-y-4">
+            <form onSubmit={handleStaffLogin} className="p-6 space-y-4">
               {authError && (
                 <div
                   role="alert"
@@ -303,30 +421,37 @@ export function AdminDashboardPage({
               )}
 
               <div>
-                <label
-                  htmlFor="admin-passcode"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Kata Sandi Admin
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Email Staff
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <input
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="superadmin@herbalstore.id"
+                    className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Kata Sandi
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                   <input
-                    id="admin-passcode"
                     type="password"
                     required
-                    autoFocus
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Masukkan kata sandi admin"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
                     className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
-                {isDefaultPasscode && (
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    Mode dev aktif — kata sandi default: <code className="font-mono font-semibold">admin123</code> (dapat diubah lewat <code className="font-mono">ADMIN_PASSWORD</code> di .env).
-                  </p>
-                )}
               </div>
 
               <button
@@ -335,8 +460,31 @@ export function AdminDashboardPage({
                 className="w-full py-3 px-4 rounded-xl bg-herbal-900 hover:bg-herbal-800 disabled:opacity-60 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2"
               >
                 {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                Masuk ke Panel Admin
+                Masuk ke Panel
               </button>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Pilih Cepat Akun Role (Demo):
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {QUICK_DEMO_ROLES.map((item) => (
+                    <button
+                      key={item.email}
+                      type="button"
+                      onClick={() => {
+                        setLoginEmail(item.email);
+                        setLoginPassword(item.password);
+                        setAuthError(null);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-slate-50 hover:bg-herbal-50 border border-slate-200 hover:border-herbal-300 text-left transition-colors"
+                    >
+                      <p className="text-xs font-bold text-slate-800">{item.roleLabel}</p>
+                      <p className="text-[10px] text-slate-500 truncate">{item.email}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </form>
           </div>
         </div>
@@ -344,8 +492,11 @@ export function AdminDashboardPage({
     );
   }
 
+  const allowedTabs = getAllowedTabsForRole(staff.role);
+  const roleMeta = ROLE_LABELS[staff.role];
   const totalStock = products.reduce((sum, p) => sum + p.stock, 0);
   const lowStockCount = products.filter((p) => p.stock <= 5).length;
+
   const filteredProducts = products.filter((p) => {
     const q = listFilter.trim().toLowerCase();
     if (!q) return true;
@@ -358,19 +509,22 @@ export function AdminDashboardPage({
 
   return (
     <main className="flex-1 py-8 sm:py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
-      {/* Top Admin Bar */}
+      {/* Top Staff Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-herbal-900 text-herbal-100 text-[11px] font-semibold mb-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Mode Admin Aktif
+          <div className="flex items-center gap-2 flex-wrap mb-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${roleMeta.badgeClass}`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {roleMeta.title}
+            </span>
+            <span className="text-xs text-slate-500 font-medium">{staff.email}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-herbal-dark tracking-tight">
-            Kelola Etalase Produk
+            Dashboard {staff.name}
           </h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Produk yang ditambahkan langsung tampil di katalog customer dan tersinkron ke AI Thabib Assistant.
-          </p>
+          <p className="text-sm text-slate-500 mt-0.5">{roleMeta.subtitle}</p>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
@@ -384,69 +538,275 @@ export function AdminDashboardPage({
           </button>
           <button
             type="button"
-            onClick={handleAdminLogout}
+            onClick={handleStaffLogout}
             className="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-semibold flex items-center gap-1.5"
           >
             <LogOut className="w-4 h-4" />
-            Keluar Admin
+            Keluar
           </button>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <div className="bg-white rounded-2xl border border-surface-border p-4">
-          <p className="text-xs font-medium text-slate-500">Total Produk Etalase</p>
-          <p className="text-2xl font-bold text-herbal-dark mt-1 tabular-nums">{products.length}</p>
+      {/* Storefront KPIs for Admin & Super Admin */}
+      {(staff.role === 'super_admin' || staff.role === 'admin') && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
+          <div className="bg-white rounded-2xl border border-surface-border p-4">
+            <p className="text-xs font-medium text-slate-500">Total Produk Etalase</p>
+            <p className="text-2xl font-bold text-herbal-dark mt-1 tabular-nums">{products.length}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-surface-border p-4">
+            <p className="text-xs font-medium text-slate-500">Total Unit Stok</p>
+            <p className="text-2xl font-bold text-herbal-700 mt-1 tabular-nums">{totalStock}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-surface-border p-4">
+            <p className="text-xs font-medium text-slate-500">Stok Menipis (&le; 5)</p>
+            <p className="text-2xl font-bold text-amber-600 mt-1 tabular-nums">{lowStockCount}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-surface-border p-4">
+            <p className="text-xs font-medium text-slate-500">Kategori Sistem Tubuh</p>
+            <p className="text-2xl font-bold text-slate-800 mt-1 tabular-nums">
+              {categories.length}
+            </p>
+          </div>
         </div>
-        <div className="bg-white rounded-2xl border border-surface-border p-4">
-          <p className="text-xs font-medium text-slate-500">Total Unit Stok</p>
-          <p className="text-2xl font-bold text-herbal-700 mt-1 tabular-nums">{totalStock}</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-surface-border p-4">
-          <p className="text-xs font-medium text-slate-500">Stok Menipis (&le; 5)</p>
-          <p className="text-2xl font-bold text-amber-600 mt-1 tabular-nums">{lowStockCount}</p>
-        </div>
-        <div className="bg-white rounded-2xl border border-surface-border p-4">
-          <p className="text-xs font-medium text-slate-500">Kategori Sistem Tubuh</p>
-          <p className="text-2xl font-bold text-slate-800 mt-1 tabular-nums">{CATEGORIES.length}</p>
-        </div>
-      </div>
+      )}
 
-      {/* Section Tabs */}
-      <div className="inline-flex p-1 rounded-xl bg-slate-100 mb-6">
-        <button
-          type="button"
-          onClick={() => setActiveTab('add')}
-          className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
-            activeTab === 'add'
-              ? 'bg-white text-herbal-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-800'
-          }`}
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Produk Baru
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('list')}
-          className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
-            activeTab === 'list'
-              ? 'bg-white text-herbal-700 shadow-xs'
-              : 'text-slate-600 hover:text-slate-800'
-          }`}
-        >
-          <Package className="w-4 h-4" />
-          Daftar Etalase ({products.length})
-        </button>
-      </div>
+      {/* Role-Filtered Navigation Tabs */}
+      {allowedTabs.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 p-1.5 rounded-2xl bg-slate-100 mb-6 w-fit">
+          {allowedTabs.includes('list') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('list')}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'list'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              Etalase ({products.length})
+            </button>
+          )}
+          {allowedTabs.includes('form') && (
+            <button
+              type="button"
+              onClick={startCreateProduct}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'form'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              {editingProductId ? <Pencil className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              {editingProductId ? 'Edit Produk' : 'Tambah Produk'}
+            </button>
+          )}
+          {allowedTabs.includes('categories') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('categories')}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'categories'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <FolderPlus className="w-4 h-4" />
+              Kategori ({categories.length})
+            </button>
+          )}
+          {allowedTabs.includes('orders') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'orders'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              Follow Up Transaksi
+            </button>
+          )}
+          {allowedTabs.includes('roles') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('roles')}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'roles'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Manajemen Role
+            </button>
+          )}
+          {allowedTabs.includes('reports') && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('reports')}
+              className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all ${
+                activeTab === 'reports'
+                  ? 'bg-white text-herbal-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-800'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              Report &amp; Marketing
+            </button>
+          )}
+        </div>
+      )}
 
-      {/* Add Product Form */}
-      {activeTab === 'add' && (
+      {/* TAB 1: Product List with Live +/- Stock & Edit */}
+      {activeTab === 'list' && allowedTabs.includes('list') && (
+        <div className="bg-white rounded-3xl border border-surface-border shadow-xs overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={listFilter}
+                onChange={(e) => setListFilter(e.target.value)}
+                placeholder="Cari produk berdasarkan nama, brand, atau kategori..."
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={startCreateProduct}
+              className="px-4 py-2 rounded-xl bg-herbal-600 hover:bg-herbal-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Tambah Produk
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {filteredProducts.map((prod) => {
+              const isBusy = busyProductId === prod.id;
+              return (
+                <div
+                  key={prod.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:bg-slate-50/70 transition-colors"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <img
+                      src={prod.image}
+                      alt={prod.name}
+                      className="w-14 h-14 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-sm font-bold text-slate-800 truncate">{prod.name}</h3>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-herbal-50 text-herbal-700 border border-herbal-200">
+                          {prod.categoryLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 truncate">
+                        {prod.brand} &bull; {prod.packageSize} &bull; {prod.registrationNumber}
+                      </p>
+                      <p className="text-xs font-bold text-herbal-700 mt-1">
+                        {formatRupiah(prod.price)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1">
+                      <button
+                        type="button"
+                        disabled={isBusy || prod.stock <= 0}
+                        onClick={() => handleAdjustStock(prod, -1)}
+                        aria-label="Kurangi stok"
+                        className="p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="min-w-16 text-center text-xs font-bold text-slate-800 tabular-nums">
+                        {isBusy ? '...' : `Stok: ${prod.stock}`}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleAdjustStock(prod, 1)}
+                        aria-label="Tambah stok"
+                        className="p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 shadow-2xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => startEditProduct(prod)}
+                      title="Edit produk"
+                      className="p-2 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-700 hover:bg-amber-100"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenProduct(prod)}
+                      title="Lihat di etalase"
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-herbal-700 hover:bg-herbal-50"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDeleteProduct(prod)}
+                      title="Hapus produk"
+                      className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Add / Edit Product Form */}
+      {activeTab === 'form' && allowedTabs.includes('form') && (
         <form
           onSubmit={handleSubmitProduct}
           className="bg-white rounded-3xl border border-surface-border shadow-xs p-5 sm:p-7 space-y-6"
         >
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-lg font-bold text-herbal-dark">
+                {editingProductId ? 'Edit Produk Etalase' : 'Tambah Produk Baru ke Etalase'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {editingProductId
+                  ? 'Perbarui detail, harga, stok, atau komposisi produk yang sudah ada.'
+                  : 'Lengkapi informasi produk herbal untuk langsung ditampilkan di katalog.'}
+              </p>
+            </div>
+            {editingProductId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProductId(null);
+                  setActiveTab('list');
+                }}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                Batal Edit
+              </button>
+            )}
+          </div>
+
           {formError && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700 font-medium">
               {formError}
@@ -461,7 +821,6 @@ export function AdminDashboardPage({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left & Middle: Main Fields */}
             <div className="lg:col-span-2 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -486,7 +845,6 @@ export function AdminDashboardPage({
                     type="text"
                     value={form.brand}
                     onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                    placeholder="Contoh: Sari Tani Nusantara"
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
@@ -499,12 +857,10 @@ export function AdminDashboardPage({
                   </label>
                   <select
                     value={form.category}
-                    onChange={(e) =>
-                      setForm({ ...form, category: e.target.value as CategorySlug })
-                    }
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   >
-                    {CATEGORIES.map((cat) => (
+                    {categories.map((cat) => (
                       <option key={cat.slug} value={cat.slug}>
                         {cat.name} ({cat.shortDesc})
                       </option>
@@ -527,7 +883,7 @@ export function AdminDashboardPage({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Stok Awal *
+                    Stok *
                   </label>
                   <input
                     type="number"
@@ -549,7 +905,6 @@ export function AdminDashboardPage({
                     type="text"
                     value={form.packageSize}
                     onChange={(e) => setForm({ ...form, packageSize: e.target.value })}
-                    placeholder="60 Kapsul / 250 ml"
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
@@ -561,7 +916,6 @@ export function AdminDashboardPage({
                     type="text"
                     value={form.registrationNumber}
                     onChange={(e) => setForm({ ...form, registrationNumber: e.target.value })}
-                    placeholder="BPOM TR243300101"
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
@@ -573,7 +927,6 @@ export function AdminDashboardPage({
                     type="text"
                     value={form.expiryDate}
                     onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
-                    placeholder="Desember 2028"
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
@@ -588,7 +941,6 @@ export function AdminDashboardPage({
                   required
                   value={form.shortBenefit}
                   onChange={(e) => setForm({ ...form, shortBenefit: e.target.value })}
-                  placeholder="Contoh: Membantu meredakan rasa tidak nyaman di lambung & kembung"
                   className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                 />
               </div>
@@ -602,7 +954,6 @@ export function AdminDashboardPage({
                   required
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Jelaskan keunggulan ekstrak, proses pengolahan, dan kegunaan produk..."
                   className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                 />
               </div>
@@ -616,7 +967,6 @@ export function AdminDashboardPage({
                     rows={3}
                     value={form.compositionText}
                     onChange={(e) => setForm({ ...form, compositionText: e.target.value })}
-                    placeholder={'Curcuma zedoaria Rhizoma Extract 400 mg\nKapsul nabati HPMC halal'}
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
                   />
                 </div>
@@ -647,7 +997,6 @@ export function AdminDashboardPage({
               </div>
             </div>
 
-            {/* Right Column: Image Preview & Optional Variants */}
             <div className="space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                 <label className="block text-xs font-semibold text-slate-700">
@@ -657,7 +1006,7 @@ export function AdminDashboardPage({
                   type="url"
                   value={form.image}
                   onChange={(e) => setForm({ ...form, image: e.target.value })}
-                  placeholder="https://... (kosongkan untuk gambar default)"
+                  placeholder="https://... (kosongkan untuk default)"
                   className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-herbal-600"
                 />
                 <div className="aspect-square rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center">
@@ -676,7 +1025,6 @@ export function AdminDashboardPage({
                 </div>
               </div>
 
-              {/* Optional Variants */}
               <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -695,12 +1043,15 @@ export function AdminDashboardPage({
 
                 {variants.length === 0 ? (
                   <p className="text-[11px] text-slate-500">
-                    Jika kosong, produk menggunakan harga &amp; stok utama di samping.
+                    Jika kosong, produk menggunakan harga &amp; stok utama.
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {variants.map((v, idx) => (
-                      <div key={idx} className="bg-white p-2.5 rounded-xl border border-slate-200 space-y-2">
+                      <div
+                        key={idx}
+                        className="bg-white p-2.5 rounded-xl border border-slate-200 space-y-2"
+                      >
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
@@ -763,14 +1114,12 @@ export function AdminDashboardPage({
             <button
               type="button"
               onClick={() => {
-                setForm(INITIAL_FORM);
-                setVariants([]);
-                setFormError(null);
-                setFormNotice(null);
+                setEditingProductId(null);
+                setActiveTab('list');
               }}
               className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-sm font-semibold"
             >
-              Reset Form
+              Batal
             </button>
             <button
               type="submit"
@@ -782,116 +1131,33 @@ export function AdminDashboardPage({
               ) : (
                 <CheckCircle2 className="w-4 h-4" />
               )}
-              Simpan &amp; Tampilkan di Etalase
+              {editingProductId ? 'Simpan Perubahan Produk' : 'Simpan & Tampilkan di Etalase'}
             </button>
           </div>
         </form>
       )}
 
-      {/* Existing Product List */}
-      {activeTab === 'list' && (
-        <div className="bg-white rounded-3xl border border-surface-border shadow-xs overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-              <input
-                type="text"
-                value={listFilter}
-                onChange={(e) => setListFilter(e.target.value)}
-                placeholder="Cari produk berdasarkan nama, brand, atau kategori..."
-                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-herbal-600"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('add')}
-              className="px-4 py-2 rounded-xl bg-herbal-600 hover:bg-herbal-700 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Produk
-            </button>
-          </div>
-
-          <div className="divide-y divide-slate-100">
-            {filteredProducts.map((prod) => {
-              const isBusy = busyProductId === prod.id;
-              return (
-                <div
-                  key={prod.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:bg-slate-50/70 transition-colors"
-                >
-                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <img
-                      src={prod.image}
-                      alt={prod.name}
-                      className="w-14 h-14 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-sm font-bold text-slate-800 truncate">{prod.name}</h3>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-herbal-50 text-herbal-700 border border-herbal-200">
-                          {prod.categoryLabel}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5 truncate">
-                        {prod.brand} &bull; {prod.packageSize} &bull; {prod.registrationNumber}
-                      </p>
-                      <p className="text-xs font-bold text-herbal-700 mt-1">
-                        {formatRupiah(prod.price)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                    <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1">
-                      <button
-                        type="button"
-                        disabled={isBusy || prod.stock <= 0}
-                        onClick={() => handleAdjustStock(prod, -1)}
-                        aria-label="Kurangi stok"
-                        className="p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 shadow-2xs"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="min-w-14 text-center text-xs font-bold text-slate-800 tabular-nums">
-                        Stok: {prod.stock}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleAdjustStock(prod, 1)}
-                        aria-label="Tambah stok"
-                        className="p-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-40 shadow-2xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenProduct(prod)}
-                      title="Lihat di etalase"
-                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:text-herbal-700 hover:bg-herbal-50"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDeleteProduct(prod)}
-                      title="Hapus produk"
-                      className="p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      {/* TAB 3: Body System Categories */}
+      {activeTab === 'categories' && allowedTabs.includes('categories') && (
+        <CategoryManagerTab
+          categories={categories}
+          onCategoriesUpdated={onCategoriesUpdated}
+          onShowToast={onShowToast}
+        />
       )}
+
+      {/* TAB 4: Order Follow Up (Super Admin & Kasir) */}
+      {activeTab === 'orders' && allowedTabs.includes('orders') && (
+        <OrderFollowUpTab onShowToast={onShowToast} />
+      )}
+
+      {/* TAB 5: Staff Role Management (Super Admin only) */}
+      {activeTab === 'roles' && allowedTabs.includes('roles') && (
+        <RoleManagementTab currentStaffId={staff.id} onShowToast={onShowToast} />
+      )}
+
+      {/* TAB 6: Executive Sales Report & Marketing Advisor (Pimpinan & Super Admin) */}
+      {activeTab === 'reports' && allowedTabs.includes('reports') && <ExecutiveReportTab />}
     </main>
   );
 }

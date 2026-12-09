@@ -1,11 +1,4 @@
-export type CategorySlug =
-  | 'pencernaan'
-  | 'darah'
-  | 'pernapasan'
-  | 'perkemihan'
-  | 'otak'
-  | 'reproduksi'
-  | 'lainnya';
+export type CategorySlug = string;
 
 export interface BodyCategory {
   slug: CategorySlug;
@@ -179,4 +172,60 @@ export interface CreateProductInput {
   batchCode: string;
   expiryDate: string;
   variants?: Array<{ label: string; price: number; stock: number }>;
+}
+
+export type StaffRole = 'super_admin' | 'admin' | 'kasir' | 'pimpinan';
+
+export interface StaffUser {
+  id: string;
+  name: string;
+  email: string;
+  role: StaffRole;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface CreateCategoryInput {
+  name: string;
+  slug?: string;
+  shortDesc: string;
+  description: string;
+  colorTheme?: 'emerald' | 'rose' | 'cyan' | 'amber' | 'indigo' | 'purple' | 'teal';
+}
+
+export interface SalesAnalyticsReport {
+  totalOrders: number;
+  paidOrders: number;
+  pendingOrders: number;
+  completedOrders: number;
+  cancelledOrders: number;
+  totalRevenue: number;
+  potentialRevenue: number;
+  averageOrderValue: number;
+  paymentConversionRate: number;
+  topProducts: Array<{
+    productId: number;
+    name: string;
+    unitsSold: number;
+    revenue: number;
+    currentStock: number;
+  }>;
+  categoryBreakdown: Array<{
+    categoryLabel: string;
+    unitsSold: number;
+    revenue: number;
+    productCount: number;
+  }>;
+  lowStockProducts: Array<{
+    id: number;
+    name: string;
+    stock: number;
+    price: number;
+  }>;
+  marketingRecommendations: Array<{
+    title: string;
+    priority: 'Tinggi' | 'Sedang' | 'Peluang';
+    action: string;
+    impact: string;
+  }>;
 }

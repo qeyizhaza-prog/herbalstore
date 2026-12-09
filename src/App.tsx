@@ -13,7 +13,7 @@ import { OrderTrackingPage } from './components/OrderTrackingPage.tsx';
 import { PolicyModal, type PolicyTopic } from './components/PolicyModal.tsx';
 import { ProductDetailView } from './components/ProductDetailView.tsx';
 import { ThabibChatWidget } from './components/ThabibChatWidget.tsx';
-import { PRODUCTS, SEED_ORDER } from './data/catalog.ts';
+import { CATEGORIES, PRODUCTS, SEED_ORDER } from './data/catalog.ts';
 import {
   confirmDeliveryLocally,
   createOrderLocally,
@@ -22,6 +22,7 @@ import {
   verifyPaymentLocally,
 } from './utils/localOrderFallback.ts';
 import type {
+  BodyCategory,
   CartItem,
   CategorySlug,
   CheckoutFormData,
@@ -51,6 +52,7 @@ function loadCartForCustomer(customerId: string | null): CartItem[] {
 
 export default function App() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [categories, setCategories] = useState<BodyCategory[]>(CATEGORIES);
   const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking' | 'login' | 'admin'>('home');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategorySlug | 'all'>('all');
@@ -110,6 +112,17 @@ export default function App() {
   }, [cartItems, cartOwnerId, customer?.id]);
 
   useEffect(() => {
+    fetch('/api/categories')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { categories?: BodyCategory[] } | null) => {
+        if (data?.categories && data.categories.length > 0) {
+          setCategories(data.categories);
+        }
+      })
+      .catch(() => {
+        // Keep default categories if offline
+      });
+
     fetch('/api/products')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { products?: Product[] } | null) => {
@@ -550,6 +563,7 @@ export default function App() {
       {activeView === 'home' && (
         <HomeStorefront
           products={products}
+          categories={categories}
           activeCategory={activeCategory}
           searchQuery={searchQuery}
           onSelectCategory={handleSelectCategory}
@@ -604,7 +618,9 @@ export default function App() {
       {activeView === 'admin' && (
         <AdminDashboardPage
           products={products}
+          categories={categories}
           onProductsUpdated={setProducts}
+          onCategoriesUpdated={setCategories}
           onOpenProduct={handleOpenProduct}
           onBackHome={() => handleNavigateHome()}
           onShowToast={showToast}
