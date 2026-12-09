@@ -6,6 +6,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { db } from './src/services/db.ts';
 import {
+  clearAdminSession,
+  createAdminSession,
+  isAdminAuthenticated,
+  verifyAdminPassword,
+} from './src/services/adminAuthService.ts';
+import {
   clearSessionCookie,
   getAuthenticatedCustomer,
   getGoogleClientId,
@@ -30,7 +36,12 @@ import {
   getThabibQuota,
   refundThabibQuota,
 } from './src/services/thabibQuotaService.ts';
-import type { CheckoutFormData, OrderRecord } from './src/types/herbal.ts';
+import type {
+  CategorySlug,
+  CheckoutFormData,
+  CreateProductInput,
+  OrderRecord,
+} from './src/types/herbal.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -366,6 +377,161 @@ app.post('/api/auth/logout', async (req, res) => {
   await logoutSession(req);
   clearSessionCookie(res);
   res.json({ ok: true });
+});
+
+// ============================================================================
+// API: Admin Mode (Authentication & Product Showcase CRUD)
+// ============================================================================
+const VALID_CATEGORIES: CategorySlug[] = [
+  'pencernaan',
+  'darah',
+  'pernapasan',
+  'perkemihan',
+  'otak',
+  'reproduksi',
+  'lainnya',
+];
+
+app.get('/api/admin/me', (req, res) => {
+  res.json({
+    isAdmin: isAdminAuthenticated(req),
+    isDefaultPasscode: !process.env.ADMIN_PASSWORD,
+  });
+});
+
+app.post('/api/admin/login', (req, res) => {
+  const passcode = String((req.body as { passcode?: string })?.passcode || '');
+  if (!verifyAdminPassword(passcode)) {
+    res.status(401).json({ error: 'Kata sandi admin salah. Silakan periksa kembali.' });
+    return;
+  }
+  createAdminSession(res);
+  res.json({ isAdmin: true });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  clearAdminSession(req, res);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/products', async (req, res) => {
+  if (!isAdminAuthenticated(req)) {
+    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Partial<CreateProductInput>;
+  const name = String(body.name || '').trim();
+  const shortBenefit = String(body.shortBenefit || '').trim();
+  const description = String(body.description || '').trim();
+  const category = body.category as CategorySlug;
+  const price = Number(body.price);
+  const stock = Number(body.stock);
+
+  if (name.length < 3) {
+    res.status(400).json({ error: 'Nama produk minimal 3 karakter.' });
+    return;
+  }
+  if (!VALID_CATEGORIES.includes(category)) {
+    res.status(400).json({ error: 'Kategori sistem tubuh tidak valid.' });
+    return;
+  }
+  if (!shortBenefit) {
+    res.status(400).json({ error: 'Manfaat singkat produk wajib diisi.' });
+    return;
+  }
+  if (!description) {
+    res.status(400).json({ error: 'Deskripsi produk wajib diisi.' });
+    return;
+  }
+  if (!Number.isFinite(price) || price < 1000) {
+    res.status(400).json({ error: 'Harga produk harus minimal Rp 1.000.' });
+    return;
+  }
+  if (!Number.isFinite(stock) || stock < 0) {
+    res.status(400).json({ error: 'Stok produk tidak boleh negatif.' });
+    return;
+  }
+
+  const composition = Array.isArray(body.composition)
+    ? body.composition.map((c) => String(c).trim()).filter(Boolean)
+    : [];
+
+  const variants = Array.isArray(body.variants)
+    ? body.variants
+        .filter((v) => v && String(v.label || '').trim().length > 0)
+        .map((v) => ({
+          label: String(v.label).trim(),
+          price: Math.max(1000, Math.round(Number(v.price) || price)),
+          stock: Math.max(0, Math.floor(Number(v.stock) || 0)),
+        }))
+    : undefined;
+
+  try {
+    const result = await db.createProduct({
+      name,
+      brand: String(body.brand || '').trim(),
+      category,
+      shortBenefit,
+      description,
+      price,
+      stock,
+      packageSize: String(body.packageSize || '').trim(),
+      registrationNumber: String(body.registrationNumber || '').trim(),
+      image: String(body.image || '').trim(),
+      composition,
+      usageInstruction: String(body.usageInstruction || '').trim(),
+      warnings: String(body.warnings || '').trim(),
+      storage: String(body.storage || '').trim(),
+      batchCode: String(body.batchCode || '').trim(),
+      expiryDate: String(body.expiryDate || '').trim(),
+      variants: variants && variants.length > 0 ? variants : undefined,
+    });
+    res.status(201).json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Gagal menambahkan produk ke etalase.' });
+  }
+});
+
+app.patch('/api/admin/products/:id', async (req, res) => {
+  if (!isAdminAuthenticated(req)) {
+    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+    return;
+  }
+
+  const productId = Number(req.params.id);
+  const { stock, price } = (req.body || {}) as { stock?: number; price?: number };
+  if (!Number.isFinite(productId)) {
+    res.status(400).json({ error: 'ID produk tidak valid.' });
+    return;
+  }
+
+  const updated = await db.updateProductStock(
+    productId,
+    Number(stock ?? 0),
+    price !== undefined ? Number(price) : undefined
+  );
+  if (!updated) {
+    res.status(404).json({ error: 'Produk tidak ditemukan.' });
+    return;
+  }
+  res.json(updated);
+});
+
+app.delete('/api/admin/products/:id', async (req, res) => {
+  if (!isAdminAuthenticated(req)) {
+    res.status(401).json({ error: 'Akses ditolak. Silakan masuk ke Mode Admin terlebih dahulu.' });
+    return;
+  }
+
+  const productId = Number(req.params.id);
+  if (!Number.isFinite(productId)) {
+    res.status(400).json({ error: 'ID produk tidak valid.' });
+    return;
+  }
+
+  const result = await db.deleteProduct(productId);
+  res.json(result);
 });
 
 // ============================================================================

@@ -160,3 +160,23 @@ export interface ThabibChatMessage {
   isError?: boolean;
   retryPrompt?: string;
 }
+
+export interface CreateProductInput {
+  name: string;
+  brand: string;
+  category: CategorySlug;
+  shortBenefit: string;
+  description: string;
+  price: number;
+  stock: number;
+  packageSize: string;
+  registrationNumber: string;
+  image: string;
+  composition: string[];
+  usageInstruction: string;
+  warnings: string;
+  storage: string;
+  batchCode: string;
+  expiryDate: string;
+  variants?: Array<{ label: string; price: number; stock: number }>;
+}

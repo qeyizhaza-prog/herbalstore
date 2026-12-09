@@ -1,4 +1,14 @@
-import { LogIn, LogOut, Search, ShieldCheck, ShoppingBag, Sprout, User, X } from 'lucide-react';
+import {
+  LogIn,
+  LogOut,
+  Search,
+  Shield,
+  ShieldCheck,
+  ShoppingBag,
+  Sprout,
+  User,
+  X,
+} from 'lucide-react';
 import { useState } from 'react';
 import type { CustomerUser } from '../types/herbal.ts';
 
@@ -10,9 +20,10 @@ interface HeaderProps {
   onNavigateHome: (sectionId?: string) => void;
   onNavigateTracking: () => void;
   onNavigateLogin: () => void;
+  onNavigateAdmin: () => void;
   onLogout: () => void;
   customer: CustomerUser | null;
-  activeView: 'home' | 'product' | 'tracking' | 'login';
+  activeView: 'home' | 'product' | 'tracking' | 'login' | 'admin';
 }
 
 export function Header({
@@ -23,6 +34,7 @@ export function Header({
   onNavigateHome,
   onNavigateTracking,
   onNavigateLogin,
+  onNavigateAdmin,
   onLogout,
   customer,
   activeView,
@@ -59,6 +71,21 @@ export function Header({
             <span className="hidden md:inline whitespace-nowrap">
               Layanan Pelanggan: 08.00 - 17.00 WIB
             </span>
+            <span className="text-herbal-700" aria-hidden="true">
+              |
+            </span>
+            <button
+              type="button"
+              onClick={onNavigateAdmin}
+              className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
+                activeView === 'admin'
+                  ? 'text-emerald-300 font-semibold'
+                  : 'hover:text-white'
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              Mode Admin
+            </button>
           </div>
         </div>
       </aside>
@@ -178,6 +205,19 @@ export function Header({
                   className="lg:hidden px-3 py-2 rounded-full text-xs font-semibold text-slate-700 hover:bg-slate-100 border border-slate-200 whitespace-nowrap"
                 >
                   Lacak
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateAdmin}
+                  aria-label="Buka Mode Admin"
+                  title="Mode Admin Etalase"
+                  className={`sm:hidden p-2 rounded-lg border transition-colors ${
+                    activeView === 'admin'
+                      ? 'bg-herbal-900 text-white border-herbal-900'
+                      : 'text-slate-600 hover:text-herbal-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Shield className="w-4 h-4" />
                 </button>
                 <button
                   type="button"

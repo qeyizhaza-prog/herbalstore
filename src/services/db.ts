@@ -1,10 +1,12 @@
-import { PRODUCTS, SEED_ORDER } from '../data/catalog.ts';
+import { CATEGORIES, PRODUCTS, SEED_ORDER } from '../data/catalog.ts';
 import type {
   CheckoutFormData,
+  CreateProductInput,
   OrderItemSnapshot,
   OrderMilestone,
   OrderRecord,
   Product,
+  ProductVariant,
 } from '../types/herbal.ts';
 import { calculateOrderTotals } from '../utils/pricing.ts';
 import { fallbackToAnonKey, getSupabase, isSupabaseConfigured } from './supabaseClient.ts';
@@ -33,6 +35,15 @@ inMemoryOrders.set(normalizeOrderKey(SEED_ORDER.orderNumber), {
 export interface DatabaseAdapter {
   isConfigured: boolean;
   getProducts: () => Promise<Product[]>;
+  createProduct: (
+    input: CreateProductInput
+  ) => Promise<{ product: Product; products: Product[]; persistedToSupabase: boolean; warning?: string }>;
+  updateProductStock: (
+    productId: number,
+    stock: number,
+    price?: number
+  ) => Promise<{ product: Product; products: Product[] } | null>;
+  deleteProduct: (productId: number) => Promise<{ deleted: boolean; products: Product[] }>;
   getOrder: (orderNumber: string) => Promise<OrderRecord | null>;
   createOrder: (
     items: Array<{ productId: number; variantId?: string; quantity: number }>,
@@ -180,11 +191,211 @@ export const db: DatabaseAdapter = {
         return inMemoryProducts;
       }
 
-      return data.map(mapDbProductToModel);
+      const mapped = data.map(mapDbProductToModel);
+      // Merge any in-memory-only products (e.g. if Supabase RLS blocked insert)
+      const dbIds = new Set(mapped.map((p) => p.id));
+      const extras = inMemoryProducts.filter((p) => p.id > 100000 && !dbIds.has(p.id));
+      return [...mapped, ...extras];
     } catch (err) {
       console.error('Error fetching products from Supabase:', err);
       return inMemoryProducts;
     }
+  },
+
+  async createProduct(input: CreateProductInput): Promise<{
+    product: Product;
+    products: Product[];
+    persistedToSupabase: boolean;
+    warning?: string;
+  }> {
+    const currentProducts = await this.getProducts();
+    const categoryMeta = CATEGORIES.find((c) => c.slug === input.category) || CATEGORIES[0];
+    const baseSlug = input.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    const slug = `${baseSlug || 'produk-herbal'}-${Date.now().toString(36).slice(-4)}`;
+
+    const nextId = Math.max(0, ...currentProducts.map((p) => p.id), ...inMemoryProducts.map((p) => p.id)) + 1;
+
+    const normalizedVariants: ProductVariant[] | undefined =
+      input.variants && input.variants.length > 0
+        ? input.variants.map((v, idx) => ({
+            id: `${nextId}-v${idx + 1}-${Date.now().toString(36).slice(-3)}`,
+            label: v.label.trim(),
+            price: Math.max(0, Math.round(Number(v.price) || 0)),
+            stock: Math.max(0, Math.floor(Number(v.stock) || 0)),
+          }))
+        : undefined;
+
+    const totalStock = normalizedVariants
+      ? normalizedVariants.reduce((sum, v) => sum + v.stock, 0)
+      : Math.max(0, Math.floor(Number(input.stock) || 0));
+
+    const basePrice = normalizedVariants
+      ? normalizedVariants[0].price
+      : Math.max(0, Math.round(Number(input.price) || 0));
+
+    const defaultImage =
+      'https://images.unsplash.com/photo-1512069772995-ec65ed45afd6?auto=format&fit=crop&w=800&q=80';
+
+    const newProduct: Product = {
+      id: nextId,
+      slug,
+      name: input.name.trim(),
+      brand: input.brand.trim() || 'HerbalStore Nusantara',
+      category: categoryMeta.slug,
+      categoryLabel: categoryMeta.name,
+      shortBenefit: input.shortBenefit.trim(),
+      description: input.description.trim(),
+      price: basePrice,
+      stock: totalStock,
+      packageSize: input.packageSize.trim() || (normalizedVariants?.[0]?.label ?? '60 Kapsul'),
+      registrationNumber: input.registrationNumber.trim() || 'BPOM TR (Dalam Proses)',
+      image: input.image.trim() || defaultImage,
+      composition:
+        input.composition.length > 0
+          ? input.composition.map((c) => c.trim()).filter(Boolean)
+          : ['Ekstrak herbal alami pilihan terstandar'],
+      usageInstruction:
+        input.usageInstruction.trim() || 'Dewasa: 2 kali sehari 1 kapsul setelah makan.',
+      warnings:
+        input.warnings.trim() ||
+        'Simpan jauh dari jangkauan anak-anak. Konsultasikan dengan dokter jika sedang hamil, menyusui, atau mengonsumsi obat resep.',
+      storage:
+        input.storage.trim() ||
+        'Simpan di tempat sejuk dan kering (di bawah 30°C), terlindung dari sinar matahari langsung.',
+      batchCode: input.batchCode.trim() || `HBS-${Date.now().toString(36).toUpperCase().slice(-5)}`,
+      expiryDate: input.expiryDate.trim() || 'Desember 2028',
+      variants: normalizedVariants,
+    };
+
+    let persistedToSupabase = false;
+    let warning: string | undefined;
+
+    const supabase = getSupabase();
+    if (supabase) {
+      try {
+        const { data: insertedRow, error: insertErr } = await supabase
+          .from('products')
+          .insert({
+            slug: newProduct.slug,
+            name: newProduct.name,
+            brand: newProduct.brand,
+            category_slug: newProduct.category,
+            category_label: newProduct.categoryLabel,
+            short_benefit: newProduct.shortBenefit,
+            description: newProduct.description,
+            price: newProduct.price,
+            stock: newProduct.stock,
+            package_size: newProduct.packageSize,
+            registration_number: newProduct.registrationNumber,
+            image: newProduct.image,
+            composition: newProduct.composition,
+            usage_instruction: newProduct.usageInstruction,
+            warnings: newProduct.warnings,
+            storage: newProduct.storage,
+            batch_code: newProduct.batchCode,
+            expiry_date: newProduct.expiryDate,
+          })
+          .select('id')
+          .single();
+
+        if (!insertErr && insertedRow?.id) {
+          newProduct.id = Number(insertedRow.id);
+          if (newProduct.variants && newProduct.variants.length > 0) {
+            await supabase.from('product_variants').insert(
+              newProduct.variants.map((v) => ({
+                id: v.id,
+                product_id: newProduct.id,
+                label: v.label,
+                price: v.price,
+                stock: v.stock,
+              }))
+            );
+          }
+          persistedToSupabase = true;
+        } else {
+          // Mark high ID so in-memory merge preserves it alongside Supabase rows
+          newProduct.id = Math.max(100001, nextId);
+          warning =
+            'Produk aktif di etalase sesi ini, namun penyimpanan permanen ke Supabase diblokir RLS. Tambahkan SUPABASE_SERVICE_ROLE_KEY yang valid di .env atau aktifkan policy INSERT tabel products.';
+          console.warn('[Admin] Supabase product insert failed:', insertErr?.message);
+        }
+      } catch (err: any) {
+        newProduct.id = Math.max(100001, nextId);
+        warning = 'Produk aktif di etalase sesi ini (fallback memori).';
+        console.warn('[Admin] Error inserting product to Supabase:', err?.message);
+      }
+    }
+
+    inMemoryProducts.push(newProduct);
+    const updatedProducts = await this.getProducts();
+    return {
+      product: newProduct,
+      products: updatedProducts,
+      persistedToSupabase,
+      warning,
+    };
+  },
+
+  async updateProductStock(
+    productId: number,
+    stock: number,
+    price?: number
+  ): Promise<{ product: Product; products: Product[] } | null> {
+    const safeStock = Math.max(0, Math.floor(Number(stock) || 0));
+    const safePrice = price !== undefined ? Math.max(0, Math.round(Number(price) || 0)) : undefined;
+
+    const currentProducts = await this.getProducts();
+    const target = currentProducts.find((p) => p.id === productId);
+    if (!target) return null;
+
+    target.stock = safeStock;
+    if (safePrice !== undefined) target.price = safePrice;
+
+    const memItem = inMemoryProducts.find((p) => p.id === productId);
+    if (memItem) {
+      memItem.stock = safeStock;
+      if (safePrice !== undefined) memItem.price = safePrice;
+    }
+
+    const supabase = getSupabase();
+    if (supabase && productId < 100000) {
+      try {
+        const updatePayload: Record<string, unknown> = {
+          stock: safeStock,
+          updated_at: new Date().toISOString(),
+        };
+        if (safePrice !== undefined) updatePayload.price = safePrice;
+        await supabase.from('products').update(updatePayload).eq('id', productId);
+      } catch (err) {
+        console.warn('[Admin] Supabase updateProductStock failed:', err);
+      }
+    }
+
+    const updatedProducts = await this.getProducts();
+    const updatedTarget = updatedProducts.find((p) => p.id === productId) || target;
+    return { product: updatedTarget, products: updatedProducts };
+  },
+
+  async deleteProduct(productId: number): Promise<{ deleted: boolean; products: Product[] }> {
+    const idx = inMemoryProducts.findIndex((p) => p.id === productId);
+    if (idx >= 0) {
+      inMemoryProducts.splice(idx, 1);
+    }
+
+    const supabase = getSupabase();
+    if (supabase && productId < 100000) {
+      try {
+        await supabase.from('products').delete().eq('id', productId);
+      } catch (err) {
+        console.warn('[Admin] Supabase deleteProduct failed:', err);
+      }
+    }
+
+    const updatedProducts = await this.getProducts();
+    return { deleted: true, products: updatedProducts };
   },
 
   async getOrder(orderNumber: string): Promise<OrderRecord | null> {

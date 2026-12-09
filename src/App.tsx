@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { CheckCircle2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { AdminDashboardPage } from './components/AdminDashboardPage.tsx';
 import { CartDrawer } from './components/CartDrawer.tsx';
 import { CheckoutModal } from './components/CheckoutModal.tsx';
 import { CustomerAuthPage, OPEN_CHAT_AFTER_OAUTH_KEY } from './components/CustomerAuthPage.tsx';
@@ -50,7 +51,7 @@ function loadCartForCustomer(customerId: string | null): CartItem[] {
 
 export default function App() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
-  const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking' | 'login'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'product' | 'tracking' | 'login' | 'admin'>('home');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [activeCategory, setActiveCategory] = useState<CategorySlug | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -536,6 +537,11 @@ export default function App() {
           setOpenChatAfterLogin(false);
           handleNavigateLogin();
         }}
+        onNavigateAdmin={() => {
+          setActiveView('admin');
+          setThabibChatOpen(false);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onLogout={handleLogout}
         customer={customer}
         activeView={activeView}
@@ -595,6 +601,16 @@ export default function App() {
         />
       )}
 
+      {activeView === 'admin' && (
+        <AdminDashboardPage
+          products={products}
+          onProductsUpdated={setProducts}
+          onOpenProduct={handleOpenProduct}
+          onBackHome={() => handleNavigateHome()}
+          onShowToast={showToast}
+        />
+      )}
+
       <Footer
         onSelectCategory={(slug) => {
           setActiveCategory(slug);
@@ -636,7 +652,7 @@ export default function App() {
       <PolicyModal topic={policyTopic} onClose={() => setPolicyTopic(null)} />
 
       {/* Floating AI Thabib Assistant */}
-      {activeView !== 'login' && (
+      {activeView !== 'login' && activeView !== 'admin' && (
         <ThabibChatWidget
           customer={customer}
           open={thabibChatOpen}
