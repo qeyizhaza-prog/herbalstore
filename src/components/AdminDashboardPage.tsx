@@ -70,7 +70,7 @@ const ROLE_LABELS: Record<StaffRole, { title: string; badgeClass: string; subtit
   pimpinan: {
     title: 'Pimpinan',
     badgeClass: 'bg-indigo-700 text-white',
-    subtitle: 'Laporan transaksi, analisis performa penjualan, dan saran optimasi marketing.',
+    subtitle: 'Laporan transaksi, monitoring proses pesanan realtime, analisis performa, & saran marketing.',
   },
 };
 
@@ -95,7 +95,7 @@ function getAllowedTabsForRole(role: StaffRole): AdminTab[] {
   if (role === 'super_admin') return ['list', 'form', 'categories', 'orders', 'roles', 'reports'];
   if (role === 'admin') return ['list', 'form', 'categories'];
   if (role === 'kasir') return ['orders'];
-  return ['reports'];
+  return ['reports', 'orders'];
 }
 
 const INITIAL_FORM = {
@@ -660,7 +660,7 @@ export function AdminDashboardPage({
               }`}
             >
               <ClipboardList className="w-4 h-4" />
-              Follow Up Transaksi
+              {staff.role === 'pimpinan' ? 'Monitoring Transaksi' : 'Follow Up Transaksi'}
             </button>
           )}
           {allowedTabs.includes('roles') && (
@@ -1179,10 +1179,11 @@ export function AdminDashboardPage({
         />
       )}
 
-      {/* TAB 4: Order Follow Up (Super Admin & Kasir) */}
+      {/* TAB 4: Order Follow Up (Super Admin & Kasir) / Monitoring (Pimpinan) */}
       {activeTab === 'orders' && allowedTabs.includes('orders') && (
         <OrderFollowUpTab
           realtimeSyncTick={realtimeSyncTick}
+          readOnly={staff.role === 'pimpinan'}
           onShowToast={onShowToast}
         />
       )}

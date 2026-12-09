@@ -1,6 +1,8 @@
 import {
   CheckCircle2,
   ClipboardCopy,
+  Clock,
+  Eye,
   Loader2,
   PackageCheck,
   RefreshCw,
@@ -13,6 +15,7 @@ import { formatRupiah } from '../../utils/format.ts';
 
 interface OrderFollowUpTabProps {
   realtimeSyncTick?: number;
+  readOnly?: boolean;
   onShowToast: (msg: string) => void;
 }
 
@@ -27,6 +30,7 @@ const STATUS_FILTERS: Array<OrderStatus | 'Semua'> = [
 
 export function OrderFollowUpTab({
   realtimeSyncTick = 0,
+  readOnly = false,
   onShowToast,
 }: OrderFollowUpTabProps) {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -95,22 +99,43 @@ export function OrderFollowUpTab({
 
   return (
     <div className="space-y-4">
+      {readOnly && (
+        <div className="rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm text-indigo-900">
+          <Eye className="w-4 h-4 text-indigo-600 shrink-0" />
+          <span>
+            <strong className="font-semibold">Mode Monitoring Pimpinan (Read-Only):</strong> Pantau
+            progres pembayaran, pengemasan, dan riwayat follow-up Kasir secara realtime.
+          </span>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
-          {STATUS_FILTERS.map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setFilter(st)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                filter === st
-                  ? 'bg-herbal-600 text-white border-herbal-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+          {STATUS_FILTERS.map((st) => {
+            const count =
+              st === 'Semua' ? orders.length : orders.filter((o) => o.status === st).length;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setFilter(st)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all flex items-center gap-1.5 ${
+                  filter === st
+                    ? 'bg-herbal-600 text-white border-herbal-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span>{st}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                    filter === st ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
@@ -200,6 +225,35 @@ export function OrderFollowUpTab({
                   </div>
                 </div>
 
+                {/* Milestone Progress Timeline (visible for monitoring & audit) */}
+                {order.milestones && order.milestones.length > 0 && (
+                  <div className="rounded-2xl bg-slate-50/80 border border-slate-100 p-3.5 space-y-2">
+                    <p className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-herbal-600" />
+                      Riwayat Proses Transaksi
+                    </p>
+                    <div className="space-y-1.5">
+                      {order.milestones.slice(0, 3).map((m) => (
+                        <div key={m.id} className="flex items-start gap-2 text-xs">
+                          <span
+                            className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                              m.active ? 'bg-herbal-600 ring-2 ring-herbal-200' : 'bg-slate-300'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-700">
+                              {m.title}{' '}
+                              <span className="font-normal text-slate-400">&bull; {m.timestamp}</span>
+                            </p>
+                            <p className="text-[11px] text-slate-500">{m.description}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!readOnly && (
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
@@ -281,6 +335,7 @@ export function OrderFollowUpTab({
                     </button>
                   </div>
                 </div>
+                )}
               </div>
             );
           })}

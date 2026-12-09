@@ -615,10 +615,12 @@ app.delete('/api/admin/products/:id', async (req, res) => {
   res.json(result);
 });
 
-// --- Follow Up Transaksi (super_admin, kasir) ---
+// --- Follow Up & Monitoring Transaksi (GET: super_admin, kasir, pimpinan | PATCH: super_admin, kasir) ---
 app.get('/api/admin/orders', async (req, res) => {
-  if (!hasStaffRole(req, ['super_admin', 'kasir'])) {
-    res.status(403).json({ error: 'Akses ditolak. Hanya Super Admin atau Kasir yang dapat mengelola transaksi.' });
+  if (!hasStaffRole(req, ['super_admin', 'kasir', 'pimpinan'])) {
+    res.status(403).json({
+      error: 'Akses ditolak. Hanya Super Admin, Kasir, atau Pimpinan yang dapat melihat transaksi.',
+    });
     return;
   }
   try {
