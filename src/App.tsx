@@ -156,11 +156,21 @@ export default function App() {
       try {
         const payload = JSON.parse(event.data) as {
           type?: 'connected' | 'products_updated' | 'categories_updated' | 'orders_updated';
+          action?: string;
+          product?: Product;
         };
         if (payload.type === 'connected') {
           setRealtimeConnected(true);
         } else if (payload.type === 'products_updated') {
-          refreshProducts();
+          if (payload.product && (payload.action === 'update' || payload.action === 'stock')) {
+            const updatedProd = payload.product;
+            setProducts((prev) =>
+              prev.map((p) => (p.id === updatedProd.id ? updatedProd : p))
+            );
+            setLastSyncedAt(new Date().toLocaleTimeString('id-ID'));
+          } else {
+            refreshProducts();
+          }
           setRealtimeSyncTick((t) => t + 1);
         } else if (payload.type === 'categories_updated') {
           refreshCategories();

@@ -592,17 +592,17 @@ export const db: DatabaseAdapter = {
     };
 
     // Always record override so UI & AI Thabib immediately reflect changes even if RLS blocks UPDATE
-    productOverrides.set(productId, updated);
+    productOverrides.set(productId, { ...updated });
     const memIdx = inMemoryProducts.findIndex((p) => p.id === productId);
     if (memIdx >= 0) {
-      inMemoryProducts[memIdx] = updated;
+      inMemoryProducts[memIdx] = { ...updated };
     }
 
     let persistedToSupabase = false;
     const supabase = getSupabase();
     if (supabase && productId < 100000) {
       try {
-        const { error } = await supabase
+        const { data: updatedRows, error } = await supabase
           .from('products')
           .update({
             name: updated.name,
@@ -624,9 +624,10 @@ export const db: DatabaseAdapter = {
             expiry_date: updated.expiryDate,
             updated_at: new Date().toISOString(),
           })
-          .eq('id', productId);
+          .eq('id', productId)
+          .select('id');
 
-        if (!error) {
+        if (!error && updatedRows && updatedRows.length > 0) {
           persistedToSupabase = true;
           productOverrides.delete(productId);
         }
@@ -669,7 +670,8 @@ export const db: DatabaseAdapter = {
 
     const memItem = inMemoryProducts.find((p) => p.id === productId);
     if (memItem) {
-      Object.assign(memItem, patch);
+      const idx = inMemoryProducts.findIndex((p) => p.id === productId);
+      inMemoryProducts[idx] = { ...memItem, ...patch };
     }
 
     const supabase = getSupabase();
@@ -695,7 +697,7 @@ export const db: DatabaseAdapter = {
     }
 
     const updatedProducts = await this.getProducts();
-    const updatedTarget = updatedProducts.find((p) => p.id === productId) || { ...target, ...patch };
+    const updatedTarget = { ...target, ...patch };
     return { product: updatedTarget, products: updatedProducts };
   },
 

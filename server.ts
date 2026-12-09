@@ -565,7 +565,11 @@ app.put('/api/admin/products/:id', async (req, res) => {
       res.status(404).json({ error: 'Produk tidak ditemukan.' });
       return;
     }
-    broadcastRealtimeEvent('products_updated', { action: 'update', productId });
+    broadcastRealtimeEvent('products_updated', {
+      action: 'update',
+      productId,
+      product: result.product,
+    });
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err?.message || 'Gagal memperbarui produk.' });
@@ -594,7 +598,11 @@ app.patch('/api/admin/products/:id', async (req, res) => {
     res.status(404).json({ error: 'Produk tidak ditemukan.' });
     return;
   }
-  broadcastRealtimeEvent('products_updated', { action: 'stock', productId });
+  broadcastRealtimeEvent('products_updated', {
+    action: 'stock',
+    productId,
+    product: updated.product,
+  });
   res.json(updated);
 });
 

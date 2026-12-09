@@ -325,8 +325,18 @@ export function AdminDashboardPage({
         return;
       }
 
-      if (data.products) {
-        onProductsUpdated(data.products);
+      // Merge ONLY the created/updated product so other products' stock is never touched or reset
+      if (isEdit) {
+        onProductsUpdated(
+          products.map((p) => (p.id === data.product!.id ? data.product! : p))
+        );
+      } else {
+        const exists = products.some((p) => p.id === data.product!.id);
+        onProductsUpdated(
+          exists
+            ? products.map((p) => (p.id === data.product!.id ? data.product! : p))
+            : [...products, data.product]
+        );
       }
       setEditingProductId(null);
       setForm(INITIAL_FORM);
@@ -376,10 +386,17 @@ export function AdminDashboardPage({
         credentials: 'same-origin',
         body: JSON.stringify({ stock: nextStock }),
       });
-      const data = (await res.json()) as { products?: Product[]; error?: string };
-      if (res.ok && data.products) {
-        onProductsUpdated(data.products);
-        onShowToast(`Stok "${product.name}" diperbarui menjadi ${nextStock}.`);
+      const data = (await res.json()) as {
+        product?: Product;
+        products?: Product[];
+        error?: string;
+      };
+      if (res.ok && data.product) {
+        // Merge ONLY this single product so other products' stock is never altered
+        onProductsUpdated(
+          products.map((p) => (p.id === data.product!.id ? data.product! : p))
+        );
+        onShowToast(`Stok "${product.name}" diperbarui menjadi ${data.product.stock}.`);
       } else {
         onProductsUpdated(previousProducts);
         onShowToast(data.error || 'Gagal mengubah stok.');
@@ -405,8 +422,8 @@ export function AdminDashboardPage({
         credentials: 'same-origin',
       });
       const data = (await res.json()) as { products?: Product[] };
-      if (res.ok && data.products) {
-        onProductsUpdated(data.products);
+      if (res.ok) {
+        onProductsUpdated(products.filter((p) => p.id !== product.id));
         onShowToast(`"${product.name}" dihapus dari etalase.`);
       }
     } finally {
