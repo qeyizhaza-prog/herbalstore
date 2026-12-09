@@ -30,13 +30,16 @@ import type {
   ProductVariant,
 } from './types/herbal.ts';
 
-const CART_STORAGE_KEY = 'herbalstore_mvp_cart_v1';
+const LEGACY_CART_STORAGE_KEY = 'herbalstore_mvp_cart_v1';
 
-const INITIAL_CART: CartItem[] = [];
+function getUserCartStorageKey(customerId: string): string {
+  return `herbalstore_cart_user_${customerId}`;
+}
 
-function loadSessionCart(): CartItem[] {
+function loadCartForCustomer(customerId: string | null): CartItem[] {
+  if (!customerId) return [];
   try {
-    const raw = sessionStorage.getItem(CART_STORAGE_KEY);
+    const raw = localStorage.getItem(getUserCartStorageKey(customerId));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as CartItem[];
     return Array.isArray(parsed) ? parsed : [];
@@ -57,7 +60,8 @@ export default function App() {
   const [openChatAfterLogin, setOpenChatAfterLogin] = useState(false);
   const [loginRedirectReason, setLoginRedirectReason] = useState<string | null>(null);
 
-  const [cartItems, setCartItems] = useState<CartItem[]>(loadSessionCart);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartOwnerId, setCartOwnerId] = useState<string | null>(null);
   const [promoCode, setPromoCode] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -75,13 +79,34 @@ export default function App() {
     }, 3200);
   };
 
+  // Clean up legacy shared cart key once on mount
   useEffect(() => {
     try {
-      sessionStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
+      sessionStorage.removeItem(LEGACY_CART_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Load isolated cart whenever the logged-in customer changes (new user starts with clear cart)
+  useEffect(() => {
+    const nextOwnerId = customer?.id ?? null;
+    setCartItems(loadCartForCustomer(nextOwnerId));
+    setCartOwnerId(nextOwnerId);
+    setPromoCode('');
+    setCartOpen(false);
+    setCheckoutOpen(false);
+  }, [customer?.id]);
+
+  // Persist cart strictly under the active authenticated user's own storage key
+  useEffect(() => {
+    if (!cartOwnerId || cartOwnerId !== customer?.id) return;
+    try {
+      localStorage.setItem(getUserCartStorageKey(cartOwnerId), JSON.stringify(cartItems));
     } catch {
       // Ignore storage quota issues
     }
-  }, [cartItems]);
+  }, [cartItems, cartOwnerId, customer?.id]);
 
   useEffect(() => {
     fetch('/api/products')
@@ -478,6 +503,11 @@ export default function App() {
       // Ignore network errors on logout
     }
     setCustomer(null);
+    setCartOwnerId(null);
+    setCartItems([]);
+    setPromoCode('');
+    setCartOpen(false);
+    setCheckoutOpen(false);
     setThabibChatOpen(false);
     setOpenChatAfterLogin(false);
     showToast('Anda telah keluar dari akun.');
