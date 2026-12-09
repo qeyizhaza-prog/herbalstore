@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { OrderRecord } from '../types/herbal.ts';
-import { downloadOrderInvoice, formatRupiah } from '../utils/format.ts';
+import {
+  STORE_WHATSAPP_DISPLAY,
+  buildOrderWhatsAppUrl,
+  downloadOrderInvoice,
+  formatRupiah,
+} from '../utils/format.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
 interface OrderSuccessModalProps {
@@ -315,22 +320,20 @@ export function OrderSuccessModal({
 
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
               <a
-                href={`https://wa.me/6281299008800?text=${encodeURIComponent(
-                  `Halo HerbalStore, saya ingin konfirmasi pesanan ${order.orderNumber}.`
-                )}`}
+                href={buildOrderWhatsAppUrl(order)}
                 target="_blank"
                 rel="noreferrer"
-                className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-herbal-800 font-semibold text-xs rounded-xl border border-herbal-200 transition flex items-center justify-center gap-1.5 whitespace-nowrap"
+                className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-xs transition flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
-                <span>WhatsApp</span>
+                <span>Follow Up WA ({STORE_WHATSAPP_DISPLAY})</span>
               </a>
               <button
                 type="button"
                 onClick={() => downloadOrderInvoice(order)}
                 className="px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-200/50 rounded-xl border border-slate-200 bg-white transition whitespace-nowrap"
               >
-                Unduh Invoice
+                Unduh Invoice (PNG)
               </button>
               <button
                 type="button"

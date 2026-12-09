@@ -16,7 +16,12 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { OrderRecord } from '../types/herbal.ts';
-import { downloadOrderInvoice, formatRupiah } from '../utils/format.ts';
+import {
+  STORE_WHATSAPP_NUMBER,
+  buildOrderWhatsAppUrl,
+  downloadOrderInvoice,
+  formatRupiah,
+} from '../utils/format.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
 interface OrderTrackingPageProps {
@@ -217,12 +222,10 @@ export function OrderTrackingPage({
                 className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold inline-flex items-center gap-2 transition whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
-                Unduh Invoice
+                Unduh Invoice (PNG)
               </button>
               <a
-                href={`https://wa.me/6281299008800?text=${encodeURIComponent(
-                  `Halo CS HerbalStore, saya ingin menanyakan status pengiriman pesanan ${order.orderNumber} (Resi ${order.awbNumber}).`
-                )}`}
+                href={buildOrderWhatsAppUrl(order)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-4 py-2.5 rounded-xl bg-herbal-600 hover:bg-herbal-700 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition whitespace-nowrap"
@@ -325,8 +328,8 @@ export function OrderTrackingPage({
                   </div>
                   <div className="flex items-center gap-2">
                     <a
-                      href={`https://wa.me/6281398214400?text=${encodeURIComponent(
-                        `Halo Pak ${order.driverName}, saya penerima paket ${order.orderNumber} (${order.awbNumber}).`
+                      href={`https://wa.me/${STORE_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+                        `Halo HerbalStore, saya penerima paket ${order.orderNumber} (${order.awbNumber}).`
                       )}`}
                       target="_blank"
                       rel="noreferrer"

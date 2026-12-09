@@ -148,6 +148,7 @@ export function AdminDashboardPage({
 
   const [listFilter, setListFilter] = useState('');
   const [busyProductId, setBusyProductId] = useState<number | null>(null);
+  const [stockDrafts, setStockDrafts] = useState<Record<number, string>>({});
 
   useEffect(() => {
     fetch('/api/admin/me', { credentials: 'same-origin' })
@@ -344,13 +345,27 @@ export function AdminDashboardPage({
     }
   };
 
-  const handleAdjustStock = async (product: Product, delta: number) => {
-    const nextStock = Math.max(0, product.stock + delta);
+  const handleSetStock = async (product: Product, targetStock: number) => {
+    const nextStock = Math.max(0, Math.floor(Number(targetStock) || 0));
+    if (nextStock === product.stock) {
+      setStockDrafts((prev) => {
+        const next = { ...prev };
+        delete next[product.id];
+        return next;
+      });
+      return;
+    }
+
     const previousProducts = products;
     // Optimistic realtime update so KPI & row stock reflect immediately
     onProductsUpdated(
       products.map((p) => (p.id === product.id ? { ...p, stock: nextStock } : p))
     );
+    setStockDrafts((prev) => {
+      const next = { ...prev };
+      delete next[product.id];
+      return next;
+    });
     setBusyProductId(product.id);
     try {
       const res = await fetch(`/api/admin/products/${product.id}`, {
@@ -362,6 +377,7 @@ export function AdminDashboardPage({
       const data = (await res.json()) as { products?: Product[]; error?: string };
       if (res.ok && data.products) {
         onProductsUpdated(data.products);
+        onShowToast(`Stok "${product.name}" diperbarui menjadi ${nextStock}.`);
       } else {
         onProductsUpdated(previousProducts);
         onShowToast(data.error || 'Gagal mengubah stok.');
@@ -372,6 +388,10 @@ export function AdminDashboardPage({
     } finally {
       setBusyProductId(null);
     }
+  };
+
+  const handleAdjustStock = async (product: Product, delta: number) => {
+    await handleSetStock(product, Math.max(0, product.stock + delta));
   };
 
   const handleDeleteProduct = async (product: Product) => {
@@ -749,7 +769,7 @@ export function AdminDashboardPage({
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                    <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1">
+                    <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
                       <button
                         type="button"
                         disabled={isBusy || prod.stock <= 0}
@@ -759,9 +779,46 @@ export function AdminDashboardPage({
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="min-w-16 text-center text-xs font-bold text-slate-800 tabular-nums">
-                        {isBusy ? '...' : `Stok: ${prod.stock}`}
-                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label={`Stok ${prod.name}`}
+                        disabled={isBusy}
+                        value={
+                          stockDrafts[prod.id] !== undefined
+                            ? stockDrafts[prod.id]
+                            : String(prod.stock)
+                        }
+                        onChange={(e) =>
+                          setStockDrafts((prev) => ({
+                            ...prev,
+                            [prod.id]: e.target.value,
+                          }))
+                        }
+                        onBlur={() => {
+                          const raw = stockDrafts[prod.id];
+                          if (raw !== undefined && raw.trim() !== '') {
+                            handleSetStock(prod, Number(raw));
+                          } else {
+                            setStockDrafts((prev) => {
+                              const next = { ...prev };
+                              delete next[prod.id];
+                              return next;
+                            });
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const raw = stockDrafts[prod.id];
+                            if (raw !== undefined && raw.trim() !== '') {
+                              handleSetStock(prod, Number(raw));
+                            }
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-16 text-center text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-lg py-1 px-1.5 tabular-nums focus:outline-none focus:ring-2 focus:ring-herbal-600"
+                      />
                       <button
                         type="button"
                         disabled={isBusy}

@@ -1,6 +1,7 @@
 import { CheckCircle, MessageCircle, Sprout } from 'lucide-react';
 import { CATEGORIES } from '../data/catalog.ts';
 import type { CategorySlug } from '../types/herbal.ts';
+import { STORE_WHATSAPP_DISPLAY, STORE_WHATSAPP_NUMBER } from '../utils/format.ts';
 
 interface FooterProps {
   onSelectCategory: (slug: CategorySlug) => void;
@@ -129,13 +130,13 @@ export function Footer({
             </h4>
             <p className="text-xs text-slate-500">Senin - Sabtu: 08:00 - 17:00 WIB</p>
             <a
-              href="https://wa.me/6281299008800"
+              href={`https://wa.me/${STORE_WHATSAPP_NUMBER}`}
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-2 text-slate-700 hover:text-herbal-700 text-xs transition-colors"
             >
               <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>0812-9900-8800 (WhatsApp)</span>
+              <span>{STORE_WHATSAPP_DISPLAY} (WhatsApp)</span>
             </a>
             <div className="pt-2">
               <span className="text-[11px] text-slate-400 block mb-1.5 font-medium">

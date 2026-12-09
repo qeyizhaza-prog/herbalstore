@@ -13,7 +13,8 @@ import { OrderTrackingPage } from './components/OrderTrackingPage.tsx';
 import { PolicyModal, type PolicyTopic } from './components/PolicyModal.tsx';
 import { ProductDetailView } from './components/ProductDetailView.tsx';
 import { ThabibChatWidget } from './components/ThabibChatWidget.tsx';
-import { CATEGORIES, PRODUCTS, SEED_ORDER } from './data/catalog.ts';
+import { PRODUCTS, SEED_ORDER, CATEGORIES } from './data/catalog.ts';
+import { buildOrderWhatsAppUrl } from './utils/format.ts';
 import {
   confirmDeliveryLocally,
   createOrderLocally,
@@ -415,6 +416,11 @@ export default function App() {
     setCheckoutOpen(false);
     setTrackedOrder(createdOrder);
     setSuccessOrder(createdOrder);
+
+    // Forward complete checked-out product list to store WhatsApp (08990615120) for follow-up
+    const waUrl = buildOrderWhatsAppUrl(createdOrder);
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    showToast('Pesanan diteruskan ke WhatsApp 0899-0615-120 untuk follow up.');
   };
 
   const handleLookupOrder = async (orderNumber: string) => {
