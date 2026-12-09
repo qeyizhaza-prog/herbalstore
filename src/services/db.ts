@@ -7,7 +7,7 @@ import type {
   Product,
 } from '../types/herbal.ts';
 import { calculateOrderTotals } from '../utils/pricing.ts';
-import { getSupabase, isSupabaseConfigured } from './supabaseClient.ts';
+import { fallbackToAnonKey, getSupabase, isSupabaseConfigured } from './supabaseClient.ts';
 
 // In-memory cache & fallback store
 const inMemoryProducts: Product[] = PRODUCTS.map((p) => ({
@@ -158,10 +158,22 @@ export const db: DatabaseAdapter = {
     }
 
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('products')
         .select('*, product_variants(*)')
         .order('id', { ascending: true });
+
+      if (error?.message?.toLowerCase().includes('invalid api key')) {
+        const anonClient = fallbackToAnonKey();
+        if (anonClient) {
+          const retry = await anonClient
+            .from('products')
+            .select('*, product_variants(*)')
+            .order('id', { ascending: true });
+          data = retry.data;
+          error = retry.error;
+        }
+      }
 
       if (error || !data || data.length === 0) {
         console.warn('Supabase products fetch failed or empty; using catalog fallback.', error?.message);

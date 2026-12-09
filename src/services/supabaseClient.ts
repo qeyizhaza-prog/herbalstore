@@ -27,8 +27,10 @@ function isValidSupabaseApiKey(key: string): boolean {
 }
 
 let warnedInvalidServiceKey = false;
+let forceAnonKey = false;
+let activeKeyType: 'service' | 'anon' | null = null;
 
-function resolveSupabaseCredentials(): { url: string; key: string } | null {
+function resolveSupabaseCredentials(): { url: string; key: string; type: 'service' | 'anon' } | null {
   const url = (process.env.SUPABASE_URL || '').trim();
   if (!isValidSupabaseUrl(url)) {
     return null;
@@ -37,22 +39,44 @@ function resolveSupabaseCredentials(): { url: string; key: string } | null {
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 
-  if (isValidSupabaseApiKey(serviceKey)) {
-    return { url, key: serviceKey };
+  if (!forceAnonKey && isValidSupabaseApiKey(serviceKey)) {
+    return { url, key: serviceKey, type: 'service' };
   }
 
-  if (serviceKey && !serviceKey.includes('your-service-role-secret-key') && !warnedInvalidServiceKey) {
+  if (
+    !forceAnonKey &&
+    serviceKey &&
+    !serviceKey.includes('your-service-role-secret-key') &&
+    !warnedInvalidServiceKey
+  ) {
     warnedInvalidServiceKey = true;
     console.warn(
-      '[Supabase] SUPABASE_SERVICE_ROLE_KEY di .env bukan format API key yang valid (terdeteksi URL/format salah). Menggunakan SUPABASE_ANON_KEY sebagai gantinya.'
+      '[Supabase] SUPABASE_SERVICE_ROLE_KEY di .env bukan format API key yang valid. Menggunakan SUPABASE_ANON_KEY sebagai gantinya.'
     );
   }
 
   if (isValidSupabaseApiKey(anonKey)) {
-    return { url, key: anonKey };
+    return { url, key: anonKey, type: 'anon' };
   }
 
   return null;
+}
+
+export function fallbackToAnonKey(): SupabaseClient | null {
+  if (forceAnonKey || activeKeyType !== 'service') {
+    return null;
+  }
+  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  if (!isValidSupabaseApiKey(anonKey)) {
+    return null;
+  }
+  forceAnonKey = true;
+  clientInstance = null;
+  cachedKeySignature = '';
+  console.warn(
+    '[Supabase] SUPABASE_SERVICE_ROLE_KEY ditolak Supabase (Invalid API key). Otomatis beralih menggunakan SUPABASE_ANON_KEY.'
+  );
+  return getSupabase();
 }
 
 export const isSupabaseConfigured = (): boolean => {
@@ -68,12 +92,13 @@ export const getSupabase = (): SupabaseClient | null => {
     return null;
   }
 
-  const signature = `${creds.url}::${creds.key.slice(0, 16)}`;
+  const signature = `${creds.url}::${creds.type}::${creds.key.slice(0, 16)}`;
   if (!clientInstance || cachedKeySignature !== signature) {
     clientInstance = createClient(creds.url, creds.key, {
       auth: { persistSession: false },
     });
     cachedKeySignature = signature;
+    activeKeyType = creds.type;
   }
   return clientInstance;
 };
