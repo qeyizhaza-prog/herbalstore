@@ -118,6 +118,71 @@ function setAdminCookie(res: Response, token: string): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
+function getAdminSigningSecret(): string {
+  return (
+    process.env.SESSION_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    process.env.GEMINI_API_KEY ||
+    'herbalstore_admin_stateless_key_v1'
+  ).trim();
+}
+
+function signAdminSessionToken(staff: StaffUser, expiresAt: number): string {
+  const payload = {
+    id: staff.id,
+    name: staff.name,
+    email: staff.email,
+    role: staff.role,
+    active: staff.active,
+    createdAt: staff.createdAt,
+    exp: expiresAt,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAdminSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `adm1.${encoded}.${sig}`;
+}
+
+function verifyAdminSessionToken(token: string): StaffUser | null {
+  if (!token.startsWith('adm1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getAdminSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as StaffUser & {
+      exp?: number;
+    };
+    if (!parsed?.id || !parsed?.role || !parsed.exp || parsed.exp <= Date.now()) {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      name: parsed.name,
+      email: parsed.email,
+      role: parsed.role,
+      active: parsed.active !== false,
+      createdAt: parsed.createdAt || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function loginStaff(
   emailOrUsername: string,
   password: string,
@@ -141,20 +206,32 @@ export function loginStaff(
     throw new Error('Akun staff ini sedang dinonaktifkan oleh Super Admin.');
   }
 
-  const token = crypto.randomBytes(32).toString('hex');
+  const publicStaff = toPublicStaff(staff);
+  const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
+  const token = signAdminSessionToken(publicStaff, expiresAt);
   adminSessions.set(token, {
     token,
     staffId: staff.id,
-    expiresAt: Date.now() + ADMIN_SESSION_TTL_MS,
+    expiresAt,
   });
   setAdminCookie(res, token);
-  return toPublicStaff(staff);
+  return publicStaff;
 }
 
 export function getAuthenticatedStaff(req: Request): StaffUser | null {
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[ADMIN_COOKIE_NAME];
   if (!token) return null;
+
+  const statelessStaff = verifyAdminSessionToken(token);
+  if (statelessStaff) {
+    // If staff exists in memory, respect any active/role updates made in this instance
+    const liveRecord = staffById.get(statelessStaff.id);
+    if (liveRecord) {
+      return liveRecord.active ? toPublicStaff(liveRecord) : null;
+    }
+    return statelessStaff;
+  }
 
   const session = adminSessions.get(token);
   if (!session || session.expiresAt <= Date.now()) {

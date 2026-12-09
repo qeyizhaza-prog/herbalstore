@@ -120,17 +120,80 @@ export function clearSessionCookie(res: Response): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-async function createSession(customerId: string): Promise<string> {
-  const token = crypto.randomBytes(32).toString('hex');
+function getSessionSigningSecret(): string {
+  return (
+    process.env.SESSION_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.GEMINI_API_KEY ||
+    'herbalstore_stateless_session_key_v1'
+  ).trim();
+}
+
+function signCustomerSessionToken(customer: CustomerUser, expiresAt: number): string {
+  const payload = {
+    id: customer.id,
+    name: customer.name,
+    email: customer.email,
+    phone: customer.phone,
+    avatarUrl: customer.avatarUrl,
+    exp: expiresAt,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `v1.${encoded}.${sig}`;
+}
+
+function verifyCustomerSessionToken(token: string): CustomerUser | null {
+  if (!token.startsWith('v1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as CustomerUser & {
+      exp?: number;
+    };
+    if (!parsed?.id || !parsed?.email || !parsed.exp || parsed.exp <= Date.now()) {
+      return null;
+    }
+    return {
+      id: String(parsed.id),
+      name: String(parsed.name || parsed.email.split('@')[0]),
+      email: String(parsed.email),
+      phone: parsed.phone ? String(parsed.phone) : undefined,
+      avatarUrl: parsed.avatarUrl ? String(parsed.avatarUrl) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function createSession(customer: CustomerUser): Promise<string> {
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  inMemorySessions.set(token, { token, customerId, expiresAt });
+  const token = signCustomerSessionToken(customer, expiresAt);
+  inMemorySessions.set(token, { token, customerId: customer.id, expiresAt });
 
   const supabase = getSupabase();
   if (supabase) {
     try {
       await supabase.from('customer_sessions').insert({
         token,
-        customer_id: customerId,
+        customer_id: customer.id,
         expires_at: new Date(expiresAt).toISOString(),
       });
     } catch (err) {
@@ -209,8 +272,9 @@ export async function registerCustomer(input: {
     }
   }
 
-  const sessionToken = await createSession(record.id);
-  return { customer: toPublicCustomer(record), sessionToken };
+  const publicCustomer = toPublicCustomer(record);
+  const sessionToken = await createSession(publicCustomer);
+  return { customer: publicCustomer, sessionToken };
 }
 
 export async function loginCustomer(input: {
@@ -255,8 +319,9 @@ export async function loginCustomer(input: {
     throw new Error('Email atau kata sandi salah. Silakan periksa kembali.');
   }
 
-  const sessionToken = await createSession(record.id);
-  return { customer: toPublicCustomer(record), sessionToken };
+  const publicCustomer = toPublicCustomer(record);
+  const sessionToken = await createSession(publicCustomer);
+  return { customer: publicCustomer, sessionToken };
 }
 
 function cleanEnv(val?: string): string {
@@ -375,8 +440,9 @@ async function upsertGoogleCustomer(profile: {
   inMemoryCustomersByEmail.set(email, record);
   inMemoryCustomersById.set(record.id, record);
 
-  const sessionToken = await createSession(record.id);
-  return { customer: toPublicCustomer(record), sessionToken };
+  const publicCustomer = toPublicCustomer(record);
+  const sessionToken = await createSession(publicCustomer);
+  return { customer: publicCustomer, sessionToken };
 }
 
 export async function loginWithGoogleCredential(
@@ -489,6 +555,12 @@ export async function loginWithQuickGmail(input: {
 export async function getAuthenticatedCustomer(req: Request): Promise<CustomerUser | null> {
   const token = getSessionTokenFromRequest(req);
   if (!token) return null;
+
+  // Fast, serverless-safe stateless verification (works across all Vercel instances)
+  const statelessCustomer = verifyCustomerSessionToken(token);
+  if (statelessCustomer) {
+    return statelessCustomer;
+  }
 
   const now = Date.now();
   let session = inMemorySessions.get(token);

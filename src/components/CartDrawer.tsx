@@ -1,5 +1,5 @@
 import { ArrowRight, ShieldCheck, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CartItem } from '../types/herbal.ts';
 import { formatRupiah } from '../utils/format.ts';
 import {
@@ -7,7 +7,6 @@ import {
   PROMO_CODE,
   PROMO_MIN_SUBTOTAL,
   calculateOrderTotals,
-  isPromoEligible,
 } from '../utils/pricing.ts';
 import { ResilientImage } from './ResilientImage.tsx';
 
@@ -35,11 +34,16 @@ export function CartDrawer({
   const [promoInput, setPromoInput] = useState(promoCode);
   const [promoFeedback, setPromoFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    setPromoInput(promoCode);
+  }, [promoCode]);
+
   if (!open) return null;
 
   const totalQuantity = items.reduce((acc, item) => acc + item.qty, 0);
   const subtotal = items.reduce((acc, item) => acc + item.price * item.qty, 0);
   const freeShippingThreshold = FREE_SHIPPING_THRESHOLD;
+  const freeShippingProgress = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
   const { discount, shippingCost, total, freeShippingReached, promoApplied: activePromo } =
     calculateOrderTotals(subtotal, 'regular', promoCode);
 
@@ -55,7 +59,9 @@ export function CartDrawer({
       return;
     }
     if (subtotal < PROMO_MIN_SUBTOTAL) {
-      setPromoFeedback(`Kode ${PROMO_CODE} berlaku untuk minimal belanja ${formatRupiah(PROMO_MIN_SUBTOTAL)}.`);
+      setPromoFeedback(
+        `Kode ${PROMO_CODE} berlaku untuk minimal belanja ${formatRupiah(PROMO_MIN_SUBTOTAL)}.`
+      );
       return;
     }
     onApplyPromoCode(PROMO_CODE);
@@ -70,18 +76,22 @@ export function CartDrawer({
       aria-label="Keranjang Belanja"
     >
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
-      <div className="fixed inset-y-0 right-0 max-w-full flex pl-8 sm:pl-10 pointer-events-none">
-        <div className="w-screen max-w-md bg-white shadow-2xl pointer-events-auto flex flex-col">
+      <div className="fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 flex justify-end pointer-events-none">
+        <div className="w-full sm:w-[430px] sm:max-w-[92vw] h-[100dvh] bg-white shadow-2xl pointer-events-auto flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-herbal-600" />
-              <h2 className="text-base font-bold text-slate-800">Keranjang Belanja</h2>
-              <span className="text-xs bg-herbal-100 text-herbal-800 font-bold px-2 py-0.5 rounded-full tabular-nums">
+          <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-herbal-100 text-herbal-700 flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-800 truncate">
+                Keranjang Belanja
+              </h2>
+              <span className="text-xs bg-herbal-600 text-white font-bold px-2 py-0.5 rounded-full tabular-nums shrink-0">
                 {totalQuantity}
               </span>
             </div>
@@ -89,98 +99,118 @@ export function CartDrawer({
               type="button"
               aria-label="Tutup keranjang"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/50 transition"
+              className="p-2 text-slate-500 hover:text-slate-700 rounded-xl hover:bg-slate-200/60 transition shrink-0"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 space-y-4">
             {items.length === 0 ? (
-              <div className="text-center py-12">
-                <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-3">
+              <div className="text-center py-14 px-4">
+                <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-3.5">
                   <ShoppingBag className="w-6 h-6" />
                 </div>
-                <p className="text-sm font-semibold text-slate-700">
-                  Keranjangmu masih kosong
-                </p>
-                <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-                  Yuk, temukan pilihan herbal yang kamu cari di katalog produk kami.
+                <p className="text-sm font-bold text-slate-700">Keranjangmu masih kosong</p>
+                <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto leading-relaxed">
+                  Yuk, temukan pilihan herbal terdaftar BPOM yang kamu cari di katalog produk kami.
                 </p>
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                {/* Free Shipping Progress Banner */}
+                <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          freeShippingReached ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      <span className="text-[11px] sm:text-xs font-semibold text-slate-700 leading-snug">
+                        {freeShippingReached
+                          ? 'Gratis Ongkir Aktif (Min. Rp 150.000)'
+                          : `Tambah ${formatRupiah(
+                              freeShippingThreshold - subtotal
+                            )} lagi untuk Gratis Ongkir`}
+                      </span>
+                    </div>
                     <span
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        freeShippingReached ? 'bg-emerald-500' : 'bg-amber-500'
+                      className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                        freeShippingReached
+                          ? 'text-herbal-700 bg-herbal-50 border-herbal-200'
+                          : 'text-amber-700 bg-amber-50 border-amber-200'
                       }`}
-                    />
-                    <span className="text-xs font-semibold text-slate-700 truncate">
-                      {freeShippingReached
-                        ? 'Gratis Ongkir Aktif (Min. Rp 150.000)'
-                        : `Tambah ${formatRupiah(
-                            freeShippingThreshold - subtotal
-                          )} lagi untuk Gratis Ongkir`}
+                    >
+                      {freeShippingReached ? 'Tercapai' : `${freeShippingProgress}%`}
                     </span>
                   </div>
-                  <span
-                    className={`text-[11px] font-bold px-2 py-0.5 rounded border shrink-0 ${
-                      freeShippingReached
-                        ? 'text-herbal-700 bg-herbal-50 border-herbal-200'
-                        : 'text-amber-700 bg-amber-50 border-amber-200'
-                    }`}
-                  >
-                    {freeShippingReached ? 'Tercapai' : 'Hampir'}
-                  </span>
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        freeShippingReached ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${freeShippingProgress}%` }}
+                    />
+                  </div>
                 </div>
 
+                {/* Cart Items List */}
                 <div className="space-y-3">
                   {items.map((item) => {
                     const key = `${item.productId}-${item.variantId || 'default'}`;
                     return (
                       <div
                         key={key}
-                        className="flex gap-3 p-3 bg-white rounded-xl border border-slate-200/80 shadow-xs items-center"
+                        className="flex gap-3 p-3 bg-white rounded-2xl border border-slate-200/90 shadow-2xs items-start"
                       >
                         <ResilientImage
                           src={item.image}
                           alt={item.name}
-                          className="w-14 h-14 object-cover rounded-lg bg-slate-50 shrink-0"
+                          className="w-16 h-16 object-cover rounded-xl bg-slate-50 border border-slate-100 shrink-0"
                         />
                         <div className="flex-1 min-w-0">
                           <div className="flex justify-between items-start gap-2">
-                            <h4 className="text-xs font-bold text-slate-800 truncate">
+                            <h4 className="text-xs sm:text-sm font-bold text-slate-800 leading-snug line-clamp-2">
                               {item.name}
                             </h4>
                             <button
                               type="button"
                               aria-label={`Hapus ${item.name}`}
                               onClick={() => onRemoveItem(item.productId, item.variantId)}
-                              className="text-slate-400 hover:text-rose-500 p-0.5 shrink-0"
+                              className="text-slate-400 hover:text-rose-600 p-1 -mr-1 -mt-0.5 rounded-lg hover:bg-rose-50 transition shrink-0"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
-                          <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                            {item.variantLabel} · {item.registrationNumber}
+
+                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                            {item.variantLabel} &bull; {item.registrationNumber}
                           </p>
-                          <div className="flex items-center justify-between mt-2">
-                            <p className="text-xs font-bold text-herbal-700 tabular-nums">
-                              {formatRupiah(item.price * item.qty)}
-                            </p>
-                            <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
+
+                          <div className="flex items-center justify-between gap-2 mt-2.5">
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-extrabold text-herbal-700 tabular-nums">
+                                {formatRupiah(item.price * item.qty)}
+                              </p>
+                              {item.qty > 1 && (
+                                <p className="text-[10px] text-slate-400 tabular-nums">
+                                  {formatRupiah(item.price)} / pcs
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 shrink-0 overflow-hidden">
                               <button
                                 type="button"
                                 aria-label="Kurangi jumlah"
                                 onClick={() => onUpdateQty(item.productId, item.variantId, -1)}
-                                className="px-2.5 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-200/50 rounded-l"
+                                className="w-8 h-8 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-200/70 active:bg-slate-200 transition"
                               >
-                                −
+                                &minus;
                               </button>
-                              <span className="px-2.5 text-xs font-semibold text-slate-800 bg-white tabular-nums">
+                              <span className="min-w-8 text-center text-xs font-bold text-slate-900 bg-white h-8 leading-8 border-x border-slate-200 tabular-nums">
                                 {item.qty}
                               </span>
                               <button
@@ -188,7 +218,7 @@ export function CartDrawer({
                                 aria-label="Tambah jumlah"
                                 disabled={item.qty >= item.maxStock}
                                 onClick={() => onUpdateQty(item.productId, item.variantId, 1)}
-                                className="px-2.5 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-200/50 disabled:opacity-40 rounded-r"
+                                className="w-8 h-8 flex items-center justify-center text-sm font-bold text-slate-700 hover:bg-slate-200/70 active:bg-slate-200 disabled:opacity-35 transition"
                               >
                                 +
                               </button>
@@ -201,7 +231,7 @@ export function CartDrawer({
                 </div>
 
                 {/* Promo Code Input */}
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2">
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
                   <label
                     htmlFor="cart-promo-input"
                     className="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5"
@@ -216,12 +246,12 @@ export function CartDrawer({
                       value={promoInput}
                       onChange={(e) => setPromoInput(e.target.value)}
                       placeholder="Contoh: HERBALAWAL"
-                      className="flex-1 text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-herbal-600"
+                      className="flex-1 min-w-0 text-xs rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-mono uppercase focus:outline-none focus:ring-2 focus:ring-herbal-600"
                     />
                     <button
                       type="button"
                       onClick={handleApplyPromo}
-                      className="px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg transition whitespace-nowrap"
+                      className="px-3.5 py-2.5 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-xl transition whitespace-nowrap shrink-0"
                     >
                       Terapkan
                     </button>
@@ -237,7 +267,7 @@ export function CartDrawer({
                   )}
                 </div>
 
-                <div className="p-3 bg-herbal-50 rounded-xl border border-herbal-200/80 flex items-start gap-2.5">
+                <div className="p-3 bg-herbal-50 rounded-2xl border border-herbal-200/80 flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-herbal-600 mt-0.5 shrink-0" />
                   <div className="text-[11px] text-herbal-800 leading-relaxed">
                     <span className="font-bold">Jaminan Mutu Herbal:</span> Seluruh produk dikemas
@@ -248,22 +278,22 @@ export function CartDrawer({
             )}
           </div>
 
-          {/* Footer Summary */}
-          <div className="p-6 border-t border-slate-100 bg-slate-50/80 space-y-3">
+          {/* Sticky Footer Summary with Mobile Safe Area */}
+          <div className="px-4 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5 border-t border-slate-100 bg-white shadow-[0_-4px_16px_rgba(15,23,42,0.04)] space-y-3 shrink-0">
             <div className="space-y-1.5 text-xs text-slate-600">
-              <div className="flex justify-between">
-                <span>Subtotal Produk</span>
+              <div className="flex justify-between gap-2">
+                <span>Subtotal ({totalQuantity} item)</span>
                 <span className="font-bold text-slate-900 tabular-nums">
                   {formatRupiah(subtotal)}
                 </span>
               </div>
               {discount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Diskon Promo (HERBALAWAL)</span>
+                <div className="flex justify-between gap-2 text-emerald-700">
+                  <span>Diskon Promo ({PROMO_CODE})</span>
                   <span className="font-semibold tabular-nums">-{formatRupiah(discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span>Estimasi Ongkir (Jawa-Bali)</span>
                 <span
                   className={`font-semibold tabular-nums ${
@@ -273,7 +303,7 @@ export function CartDrawer({
                   {shippingCost === 0 ? 'Gratis' : formatRupiah(shippingCost)}
                 </span>
               </div>
-              <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
+              <div className="flex justify-between items-baseline gap-2 text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
                 <span>Total Pembayaran</span>
                 <span className="text-herbal-700 font-extrabold text-base tabular-nums">
                   {formatRupiah(total)}
@@ -285,14 +315,11 @@ export function CartDrawer({
               type="button"
               disabled={items.length === 0}
               onClick={onProceedCheckout}
-              className="w-full py-3.5 bg-herbal-600 hover:bg-herbal-700 active:bg-herbal-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl shadow-md shadow-herbal-600/20 transition flex items-center justify-center gap-2"
+              className="w-full py-3.5 bg-herbal-600 hover:bg-herbal-700 active:bg-herbal-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-2xl shadow-md shadow-herbal-600/20 transition flex items-center justify-center gap-2"
             >
               <span>Lanjut ke Checkout</span>
               <ArrowRight className="w-4 h-4" />
             </button>
-            <p className="text-[11px] text-center text-slate-400">
-              Transaksi aman &amp; terenkripsi. Guest checkout tanpa perlu login.
-            </p>
           </div>
         </div>
       </div>
