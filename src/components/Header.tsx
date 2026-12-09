@@ -77,11 +77,10 @@ export function Header({
             <button
               type="button"
               onClick={onNavigateAdmin}
-              className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors ${
-                activeView === 'admin'
+              className={`inline-flex items-center gap-1 whitespace-nowrap transition-colors ${activeView === 'admin'
                   ? 'text-emerald-300 font-semibold'
                   : 'hover:text-white'
-              }`}
+                }`}
             >
               <Shield className="w-3.5 h-3.5 text-emerald-400" />
               Mode Admin
@@ -187,11 +186,10 @@ export function Header({
                   <button
                     type="button"
                     onClick={onNavigateTracking}
-                    className={`transition-colors whitespace-nowrap ${
-                      activeView === 'tracking'
+                    className={`transition-colors whitespace-nowrap ${activeView === 'tracking'
                         ? 'text-herbal-700 font-semibold underline underline-offset-4'
                         : 'hover:text-herbal-600'
-                    }`}
+                      }`}
                   >
                     Lacak Pesanan
                   </button>
@@ -211,11 +209,10 @@ export function Header({
                   onClick={onNavigateAdmin}
                   aria-label="Buka Mode Admin"
                   title="Mode Admin Etalase"
-                  className={`sm:hidden p-2 rounded-lg border transition-colors ${
-                    activeView === 'admin'
+                  className={`sm:hidden p-2 rounded-lg border transition-colors ${activeView === 'admin'
                       ? 'bg-herbal-900 text-white border-herbal-900'
                       : 'text-slate-600 hover:text-herbal-700 border-slate-200 hover:bg-slate-100'
-                  }`}
+                    }`}
                 >
                   <Shield className="w-4 h-4" />
                 </button>
@@ -258,11 +255,10 @@ export function Header({
                   <button
                     type="button"
                     onClick={onNavigateLogin}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap ${
-                      activeView === 'login'
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all whitespace-nowrap ${activeView === 'login'
                         ? 'bg-herbal-600 text-white border-herbal-600'
                         : 'bg-white text-slate-700 hover:text-herbal-700 hover:bg-herbal-50 border-slate-200'
-                    }`}
+                      }`}
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     <span>Masuk</span>
