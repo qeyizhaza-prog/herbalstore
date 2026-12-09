@@ -500,15 +500,21 @@ app.post('/api/thabib/chat', async (req, res) => {
     });
     res.end();
   } catch (err: any) {
+    console.error('[AI Thabib] Streaming error:', err);
     let latestQuota = quotaCheck.quota;
     // Refund quota if AI failed before producing any usable text
     if (!rawReply.trim()) {
       latestQuota = await refundThabibQuota(customer.id);
     }
-    const errMsg =
-      err?.message && typeof err.message === 'string'
-        ? err.message
-        : 'Maaf, terjadi gangguan saat menghubungi AI Thabib Assistant. Silakan coba lagi.';
+    const rawMsg = typeof err?.message === 'string' ? err.message : '';
+    const isConfigErr = rawMsg.includes('GEMINI_API_KEY') || rawMsg.includes('belum dikonfigurasi');
+    const isQuotaOrRate =
+      rawMsg.includes('429') || rawMsg.toLowerCase().includes('resource_exhausted');
+    const errMsg = isConfigErr
+      ? rawMsg
+      : isQuotaOrRate
+      ? 'Layanan AI sedang sibuk. Mohon tunggu beberapa detik lalu tekan Coba Lagi.'
+      : 'Maaf, terjadi gangguan saat menghubungi AI Thabib Assistant. Kuota pesan Anda tidak terpotong, silakan tekan Coba Lagi.';
     sendEvent({
       type: 'error',
       error: errMsg,

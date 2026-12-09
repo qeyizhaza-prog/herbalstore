@@ -13,7 +13,7 @@ export interface CartContextItem {
   qty: number;
 }
 
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 
 function formatRupiahPlain(amount: number): string {
   return `Rp ${amount.toLocaleString('id-ID')}`;
