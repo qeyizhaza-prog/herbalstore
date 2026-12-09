@@ -1,7 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+function cleanEnv(val?: string): string {
+  return (val || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 function isValidSupabaseUrl(url: string): boolean {
-  const trimmed = url.trim();
+  const trimmed = cleanEnv(url);
   return Boolean(
     trimmed &&
       trimmed.startsWith('https://') &&
@@ -10,7 +14,7 @@ function isValidSupabaseUrl(url: string): boolean {
 }
 
 function isValidSupabaseApiKey(key: string): boolean {
-  const trimmed = key.trim();
+  const trimmed = cleanEnv(key);
   if (!trimmed) return false;
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return false;
   if (
@@ -31,23 +35,21 @@ let forceAnonKey = false;
 let activeKeyType: 'service' | 'anon' | null = null;
 
 function resolveSupabaseCredentials(): { url: string; key: string; type: 'service' | 'anon' } | null {
-  const url = (
+  const url = cleanEnv(
     process.env.SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    ''
-  ).trim();
+      process.env.VITE_SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL
+  );
   if (!isValidSupabaseUrl(url)) {
     return null;
   }
 
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const anonKey = (
+  const serviceKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const anonKey = cleanEnv(
     process.env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
 
   if (!forceAnonKey && isValidSupabaseApiKey(serviceKey)) {
     return { url, key: serviceKey, type: 'service' };
@@ -76,12 +78,11 @@ export function fallbackToAnonKey(): SupabaseClient | null {
   if (forceAnonKey || activeKeyType !== 'service') {
     return null;
   }
-  const anonKey = (
+  const anonKey = cleanEnv(
     process.env.SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
   if (!isValidSupabaseApiKey(anonKey)) {
     return null;
   }

@@ -19,8 +19,12 @@ function formatRupiahPlain(amount: number): string {
   return `Rp ${amount.toLocaleString('id-ID')}`;
 }
 
+function cleanEnv(val?: string): string {
+  return (val || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 export function isGeminiConfigured(): boolean {
-  const key = (process.env.GEMINI_API_KEY || '').trim();
+  const key = cleanEnv(process.env.GEMINI_API_KEY);
   return Boolean(key && key !== 'MY_GEMINI_API_KEY' && key.length > 10);
 }
 
@@ -147,7 +151,7 @@ export async function* streamThabibResponse(params: {
     );
   }
 
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: cleanEnv(process.env.GEMINI_API_KEY) });
   const systemInstruction = buildSystemInstruction(
     params.customerName,
     params.products,
@@ -191,7 +195,7 @@ export async function generateMarketingInsights(report: SalesAnalyticsReport): P
     throw new Error('GEMINI_API_KEY belum dikonfigurasi di server.');
   }
 
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: cleanEnv(process.env.GEMINI_API_KEY) });
   const summaryPrompt = `Anda adalah Konsultan Strategi Marketing & Bisnis E-Commerce Herbal untuk Pimpinan HerbalStore Indonesia.
 Berikut adalah data laporan transaksi aktual toko:
 - Total Pesanan: ${report.totalOrders} (Dibayar: ${report.paidOrders}, Menunggu Bayar: ${report.pendingOrders}, Selesai: ${report.completedOrders}, Dibatalkan: ${report.cancelledOrders})
