@@ -31,13 +31,23 @@ let forceAnonKey = false;
 let activeKeyType: 'service' | 'anon' | null = null;
 
 function resolveSupabaseCredentials(): { url: string; key: string; type: 'service' | 'anon' } | null {
-  const url = (process.env.SUPABASE_URL || '').trim();
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  ).trim();
   if (!isValidSupabaseUrl(url)) {
     return null;
   }
 
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
 
   if (!forceAnonKey && isValidSupabaseApiKey(serviceKey)) {
     return { url, key: serviceKey, type: 'service' };
@@ -66,7 +76,12 @@ export function fallbackToAnonKey(): SupabaseClient | null {
   if (forceAnonKey || activeKeyType !== 'service') {
     return null;
   }
-  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
   if (!isValidSupabaseApiKey(anonKey)) {
     return null;
   }

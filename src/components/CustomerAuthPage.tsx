@@ -118,8 +118,17 @@ export function CustomerAuthPage({
   useEffect(() => {
     let active = true;
     fetch('/api/auth/config')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: Partial<AuthConfig> | null) => {
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP_${res.status}`);
+        }
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error('NON_JSON');
+        }
+        return (await res.json()) as Partial<AuthConfig>;
+      })
+      .then((data) => {
         if (!active) return;
         setConfig({
           googleClientId: data?.googleClientId || null,
@@ -131,7 +140,9 @@ export function CustomerAuthPage({
       .catch(() => {
         if (!active) return;
         setConfigLoaded(true);
-        setError('Tidak dapat memuat konfigurasi login dari server. Coba muat ulang halaman.');
+        setError(
+          'Server API belum merespons. Pastikan deployment backend aktif lalu muat ulang halaman.'
+        );
       });
     return () => {
       active = false;
@@ -158,12 +169,13 @@ export function CustomerAuthPage({
 
       if (googleBtnRef.current) {
         googleBtnRef.current.innerHTML = '';
+        const btnWidth = Math.min(320, Math.max(240, window.innerWidth - 96));
         window.google.accounts.id.renderButton(googleBtnRef.current, {
           theme: 'outline',
           size: 'large',
           shape: 'pill',
           text: 'continue_with',
-          width: 320,
+          width: btnWidth,
           locale: 'id',
         });
       }

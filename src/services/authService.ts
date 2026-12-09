@@ -260,7 +260,12 @@ export async function loginCustomer(input: {
 }
 
 export function getGoogleClientId(): string | null {
-  const id = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const id = (
+    process.env.GOOGLE_CLIENT_ID ||
+    process.env.VITE_GOOGLE_CLIENT_ID ||
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+    ''
+  ).trim();
   if (!id || id.includes('your-google-client-id')) return null;
   return id;
 }
@@ -269,8 +274,18 @@ export function getPublicSupabaseAuthConfig(): {
   supabaseUrl: string | null;
   supabaseAnonKey: string | null;
 } {
-  const url = (process.env.SUPABASE_URL || '').trim();
-  const anonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
+  const url = (
+    process.env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    ''
+  ).trim();
+  const anonKey = (
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
   const valid =
     Boolean(url && anonKey) &&
     url.startsWith('https://') &&

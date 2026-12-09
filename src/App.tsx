@@ -602,7 +602,7 @@ export default function App() {
     : [];
 
   return (
-    <div className="min-h-screen flex flex-col bg-surface-base text-[#1A2E26]">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col bg-surface-base text-[#1A2E26]">
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
